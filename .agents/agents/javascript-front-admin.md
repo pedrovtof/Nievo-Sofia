@@ -1,0 +1,1 @@
+../../Nievo-AI/.agents/agents/javascript-front-admin.md
