@@ -1,0 +1,1 @@
+../../Nievo-AI/.agents/agents/dotnet-admin.md

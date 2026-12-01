@@ -1,0 +1,1 @@
+../../Nievo-AI/.agents/agents/git-admin.md
