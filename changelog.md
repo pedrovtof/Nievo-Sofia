@@ -143,6 +143,17 @@ Detalhes:
 - Inclusão das configurações de debug do VS Code e ajuste no .gitignore - Pedro Victor - 2026-10-15 - #9 - 565782a
 
 ---
+2026-12-01 - [BUILD] - Atualização do submódulo Nievo-AI e sincronização de skills, agentes customizados e configuração MCP
+
+Detalhes:
+
+- Atualização do submódulo Nievo-AI (branch develop) para o commit 8883d83 - Pedro Victor - 2026-12-01 - Card #14 - PENDING
+- Criação de links simbólicos relativos em .agents/skills/ para as 13 novas skills (github-card, postman, setup, python-alembic-gen-index, python-alembic-gen-insert, python-alembic-gen-keys e 7 skills javascript-gen-next-mui-material-*) - Pedro Victor - 2026-12-01 - Card #14 - PENDING
+- Criação do diretório .agents/agents/ e links simbólicos relativos para os 5 agentes customizados (documentation-admin, dotnet-admin, git-admin, javascript-front-admin e nievo-orchestrator) - Pedro Victor - 2026-12-01 - Card #14 - PENDING
+- Configuração do plugin MCP em escopo de projeto (.agents/plugins/nievo/plugin.json, mcp_config.example.json, mcp_config.json local, mcp_secrets_example.txt e mcp_secrets.env local) com proteção no .gitignore - Pedro Victor - 2026-12-01 - Card #14 - PENDING
+
+---
+
 2026-10-31 - [BUILD] - Migração das regras de IA e skills para o submódulo Nievo-AI
 
 Detalhes:

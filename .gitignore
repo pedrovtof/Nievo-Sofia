@@ -708,3 +708,6 @@ AppPackages/
 # Database data directories and persistent volumes
 **/postgres/**/data/
 **/node_auth_a/data/
+# NIEVO MCP local secrets and machine-local plugin config (project-scoped, never commit)
+mcp_secrets.env
+.agents/plugins/nievo/mcp_config.json
