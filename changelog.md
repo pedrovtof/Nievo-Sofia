@@ -24,6 +24,59 @@ YYYY-MM-DD - [TYPE] - [GENERAL-DESCRIPTION]
 
 ### Changelog
 
+2026-12-15 - [TEST] - Adição de testes unitários e de integração pytest para o endpoint GET /api/v1/health
+
+Detalhes:
+
+- Criação de testes unitários em test_health_controller.py validando HTTP 200, payload BaseApiSuccess (EStatusBaseApi.SUCESS) e registro da rota GET /health com response_model BaseApiResponse - Pedro Victor - 2026-12-15 - #11 - PENDING
+- Criação de testes de integração em test_health_endpoint.py cobrindo GET /api/v1/health (200), POST /api/v1/health (405), GET /health (404) e execução isolada sem dependência de PostgreSQL externo (suíte completa: 25 passed) - Pedro Victor - 2026-12-15 - #11 - PENDING
+
+---
+
+2026-12-15 - [DOC] - Sincronização da documentação MkDocs, diagramas Mermaid e README do Auth
+
+Detalhes:
+
+- Atualização de health.md e auth-use-cases.md para GET /api/v1/health com diagramas de sequência atualizados - Pedro Victor - 2026-12-15 - #11 - PENDING
+- Adição de diagrama de classes da camada de API/health/Locust em auth.md, seção Load Testing em signup.md e documentação da porta 5434 em tables.md - Pedro Victor - 2026-12-15 - #11 - PENDING
+- Atualização de Code/Back-end/Auth/README.md com nova estrutura, porta 5434, requirements-dev.txt, Locust e endpoint GET /api/v1/health - Pedro Victor - 2026-12-15 - #11 - PENDING
+
+---
+
+2026-12-15 - [BUILD] - Atualização do ponteiro do submódulo Nievo-AI para fea5de1
+
+Detalhes:
+
+- Atualização do submódulo Nievo-AI de 8883d83 para fea5de1 na branch develop - Pedro Victor - 2026-12-15 - #11 - PENDING
+
+---
+
+2026-12-15 - [CHG] - Alteração da porta host do PostgreSQL local do serviço Auth para 5434
+
+Detalhes:
+
+- Atualização do mapeamento de porta host do serviço postgres_auth_a em Code/Infra/auth/docker-compose.yml de 5432 para 5434 - Pedro Victor - 2026-12-15 - #11 - PENDING
+
+---
+
+2026-12-15 - [TEST] - Adição de teste de carga Locust para signup e dependências de desenvolvimento
+
+Detalhes:
+
+- Criação do script Locust SingupUser para testes de carga em POST /api/v1/signup/user - Pedro Victor - 2026-12-15 - #11 - PENDING
+- Adição do arquivo Code/Back-end/Auth/requirements-dev.txt com dependências de desenvolvimento e testes (locust==2.48.0, pytest==9.2.0) - Pedro Victor - 2026-12-15 - #11 - PENDING
+
+---
+
+2026-12-15 - [NEW] - Adição do endpoint de health check v1 e modularização do roteador de autenticação
+
+Detalhes:
+
+- Criação do controller GET /api/v1/health retornando resposta padronizada BaseApiSuccess (HTTP 200) - Pedro Victor - 2026-12-15 - #11 - PENDING
+- Renomeação do alias v1_auth_controller para v1_signup_controller e registro da rota de health em api/router.py - Pedro Victor - 2026-12-15 - #11 - PENDING
+
+---
+
 2026-10-30 - [TEST] - Cobertura unitária de todos os fluxos de retorno do serviço de cadastro
 
 Detalhes:

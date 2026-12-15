@@ -312,6 +312,84 @@ classDiagram
 
 ---
 
+### 2.3 API Routing, Health Controller & Load Testing Harness
+
+The following Mermaid class diagram documents the FastAPI root router composition (`api.router`), the modular `HealthController` (`service.health.controller`), the renamed `v1_signup_controller` alias, and the Locust load-testing harness (`SingupUser` in `locust/v1/signup/locustfile.py`):
+
+```mermaid
+classDiagram
+    direction TB
+
+    class FastApiApp {
+        <<application>>
+        +FastAPI app
+        +lifespan(_app: FastAPI) AsyncContextManager
+        +global_exception_handler(request: Request, exc: Exception) JSONResponse
+    }
+
+    class ApiRouter {
+        <<router>>
+        +APIRouter api_router
+        +include_router(router: APIRouter, prefix: str, tags: list~str~) void
+    }
+
+    class HealthController {
+        <<controller>>
+        +APIRouter router
+        +CustomLogger custom_logger
+        +Health() JSONResponse
+    }
+
+    class SignupController {
+        <<controller>>
+        +APIRouter router
+        +CustomLogger custom_logger
+        +signup(request: Request, request_contract: SignupUserRequest, signup_service: SignupService) JSONResponse
+    }
+
+    class BaseApiResponse {
+        <<model>>
+        +Optional~str~ message
+        +Optional~dict~ data
+        +Optional~EStatusBaseApi~ status
+    }
+
+    class BaseApiSuccess {
+        <<model>>
+        +str message
+        +EStatusBaseApi status
+    }
+
+    class CustomLogger {
+        <<service>>
+        +info(message: str) void
+        +warning(message: str) void
+        +error(message: str) void
+    }
+
+    class HttpUser {
+        <<external>>
+        +HttpSession client
+    }
+
+    class SingupUser {
+        <<load_test>>
+        +SingupUser() void
+    }
+
+    FastApiApp --> ApiRouter : Mounts at /api
+    ApiRouter --> SignupController : Includes v1_signup_controller at /v1/signup
+    ApiRouter --> HealthController : Includes v1_health_controller at /v1
+    HealthController ..> BaseApiSuccess : Instantiates response
+    HealthController ..> BaseApiResponse : Declares response_model
+    HealthController --> CustomLogger : Uses module logger
+    BaseApiResponse <|-- BaseApiSuccess : Generalization
+    HttpUser <|-- SingupUser : Inherits Locust HttpUser
+    SingupUser ..> SignupController : Exercises POST /api/v1/signup/user
+```
+
+---
+
 ## 3. Specifications & Schemas
 
 ### 3.1 Base API Response Schemas & Enumerations
@@ -374,9 +452,22 @@ All microservice endpoints adhere to a standardized JSON response envelope backe
 - **[`ServerExceptionHandler`](../../../../../Code/Back-end/Auth/src/core/middleware/server_exception_handler.py)**:
   - Intercepts unhandled runtime exceptions, logs request context via `CustomLogger.error(...)`, and returns an HTTP 500 `BaseApiError` JSON response (exposing exception details only when `DEBUG="True"`).
 
+### 3.6 API Routing, Health Controller & Load Testing
+- **[`api_router`](../../../../../Code/Back-end/Auth/src/api/router.py)**:
+  - Aggregates v1 Auth sub-routers under `/api`: imports `service.signup.controller` as `v1_signup_controller` (prefix `/v1/signup`, tag `auth`) and `service.health.controller` as `v1_health_controller` (prefix `/v1`, tag `auth`).
+- **[`HealthController`](../../../../../Code/Back-end/Auth/src/service/health/controller.py)**:
+  - Exposes `GET /api/v1/health` via `async def Health()`, returning HTTP `200 OK` with `BaseApiSuccess(message="ok")` serialized as JSON (`response_model=BaseApiResponse`).
+- **[`SingupUser` (`locustfile.py`)](../../../../../Code/Back-end/Auth/locust/v1/signup/locustfile.py)**:
+  - Locust `HttpUser` load-test class tagged with `'singup'`, `'v1'`, and `'auth'`. Sends concurrent `POST /api/v1/signup/user` requests with randomized 4-character alphanumeric email addresses, required client telemetry headers, and terms payload (`term_code="signup-teste"`, `term_version=1`).
+  - Development and load-testing dependencies (11 pinned packages including `locust==2.48.0` and `pytest==9.2.0`) are declared in [`requirements-dev.txt`](../../../../../Code/Back-end/Auth/requirements-dev.txt).
+
 ---
 
 ## 4. Related Implementation Files
+- [`router.py`](../../../../../Code/Back-end/Auth/src/api/router.py)
+- [`controller.py` (Health)](../../../../../Code/Back-end/Auth/src/service/health/controller.py)
+- [`locustfile.py` (Signup Load Test)](../../../../../Code/Back-end/Auth/locust/v1/signup/locustfile.py)
+- [`requirements-dev.txt`](../../../../../Code/Back-end/Auth/requirements-dev.txt)
 - [`Estatus_base_api.py`](../../../../../Code/Back-end/Auth/src/core/enum/Estatus_base_api.py)
 - [`Eresponse_auth.py`](../../../../../Code/Back-end/Auth/src/core/enum/Eresponse_auth.py)
 - [`encryption.py`](../../../../../Code/Back-end/Auth/src/core/encryption.py)

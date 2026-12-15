@@ -12,7 +12,7 @@ services:
       - ./postgres/postgresql.conf:/etc/postgresql/postgresql.conf
       - ./postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf
     ports:
-      - "5432:${POSTGRES_DEFAULT_PORT}"
+      - "5434:${POSTGRES_DEFAULT_PORT}"
     command: [ "postgres", "-c", "config_file=/etc/postgresql/postgresql.conf", "-c", "hba_file=/etc/postgresql/pg_hba.conf" ]
     networks:
       - cluster_postgres

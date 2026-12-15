@@ -164,6 +164,11 @@ TableGroup member_domain {
 - **Migration Role (`role_migration` / `app_migration_accounts`)**: Dedicated migration role with schema creation and DDL administration rights.
 - **Application User (`platform_auth`)**: Dedicated least-privilege runtime user with `SELECT`, `INSERT`, `UPDATE` grants on domain tables, default sequence privileges in `member` and `signup` schemas, and explicit sequence grants on `signup.country_id_seq`, `signup.terms_id_seq`, and `signup.user_agreements_id_seq`.
 
+### 3.4 Local Docker Infrastructure (`postgres_auth_a`)
+- The local PostgreSQL service defined in [`Code/Infra/auth/docker-compose.yml`](../../../../Code/Infra/auth/docker-compose.yml) (`container_name: postgres_node_auth_a`) exposes host port **`5434`** mapped to internal container port `${POSTGRES_DEFAULT_PORT}` (default `5432` per [`env-example.md`](../../../../Code/Infra/auth/env-example.md)):
+  - Port mapping: `"5434:${POSTGRES_DEFAULT_PORT}"`
+  - Local host clients (Alembic migrations, FastAPI running outside Docker, and SQL tools) should connect to `127.0.0.1:5434` (database `accounts`).
+
 ---
 
 ## 4. Related Migration Files

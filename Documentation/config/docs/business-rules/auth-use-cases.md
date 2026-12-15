@@ -45,12 +45,14 @@ flowchart LR
 - **Validate Age & Birth Date**: Mandatory included capability ensuring the user's birth date meets platform minimum and maximum age eligibility criteria (`MIN_AGE_FOR_ACCOUNT` and `MAX_AGE_FOR_ACCOUNT`) and persists `member.user_details`.
 - **Accept Active Terms & Version**: Mandatory included capability verifying explicit legal consent (`accept_terms`) against an active platform terms version (`term_code` and `term_version`) and recording an auditable agreement in `signup.user_agreements`.
 - **Register Trusted Access Device**: Mandatory included capability capturing the user's client device identifier (`X-Device-Id`), `User-Agent`, and origin IP address (`member.device`) upon account creation.
-- **Monitor Service Liveness (`GET /health`)**: Diagnostic health probe confirming service operational status.
+- **Monitor Service Liveness (`GET /api/v1/health`)**: Versioned diagnostic health probe (`service.health.controller.Health`) confirming service operational status with a standardized `BaseApiSuccess` response.
 
 ---
 
 ## 4. Related Implementation Files
-- [`controller.py`](../../../../Code/Back-end/Auth/src/service/signup/controller.py)
+- [`router.py`](../../../../Code/Back-end/Auth/src/api/router.py)
+- [`controller.py` (Health)](../../../../Code/Back-end/Auth/src/service/health/controller.py)
+- [`controller.py` (Signup)](../../../../Code/Back-end/Auth/src/service/signup/controller.py)
 - [`service.py`](../../../../Code/Back-end/Auth/src/service/signup/service.py)
 - [`request.py`](../../../../Code/Back-end/Auth/src/service/signup/request.py)
 - [`encryption.py`](../../../../Code/Back-end/Auth/src/core/encryption.py)

@@ -258,11 +258,23 @@ sequenceDiagram
 }
 ```
 
+### 3.3 Load Testing (`Locust`)
+Load and stress testing for `POST /api/v1/signup/user` is defined in [`locust/v1/signup/locustfile.py`](../../../../../Code/Back-end/Auth/locust/v1/signup/locustfile.py) via the Locust `SingupUser(HttpUser)` class (tags: `singup`, `v1`, `auth`):
+- **Dependencies**: Install development dependencies from [`requirements-dev.txt`](../../../../../Code/Back-end/Auth/requirements-dev.txt) (`locust==2.48.0`, `pytest==9.2.0`, plus runtime packages).
+- **Simulated Traffic**: Dispatches `POST /api/v1/signup/user` with headers (`x-forwarded-for`, `user-agent`, `x-device-id`, `client_ip`), a randomized 4-character alphanumeric email (`<4chars>@example.com`), valid complexity password (`Str0nG&1`), `born_date: "2000-01-01"`, and terms payload (`term_code: "signup-teste"`, `term_version: 1`, `accept_terms: true`).
+- **Prerequisite**: Ensure an active record exists in `signup.terms` matching `tag = 'signup-teste'` and `version = 1` before starting a load run.
+- **Execution Example**:
+  ```bash
+  locust -f locust/v1/signup/locustfile.py --host http://localhost:8000 --tags singup
+  ```
+
 ---
 
 ## 4. Related Implementation Files
 - [`main.py`](../../../../../Code/Back-end/Auth/src/main.py)
 - [`router.py`](../../../../../Code/Back-end/Auth/src/api/router.py)
+- [`locustfile.py` (Load Test)](../../../../../Code/Back-end/Auth/locust/v1/signup/locustfile.py)
+- [`requirements-dev.txt`](../../../../../Code/Back-end/Auth/requirements-dev.txt)
 - [`controller.py`](../../../../../Code/Back-end/Auth/src/service/signup/controller.py)
 - [`service.py`](../../../../../Code/Back-end/Auth/src/service/signup/service.py)
 - [`signup_user_validator.py`](../../../../../Code/Back-end/Auth/src/service/signup/validator/signup_user_validator.py)
