@@ -24,6 +24,14 @@ YYYY-MM-DD - [TYPE] - [GENERAL-DESCRIPTION]
 
 ### Changelog
 
+2026-12-15 - [BUILD] - Atualização do ponteiro do submódulo Nievo-AI para fea5de1
+
+Detalhes:
+
+- Atualização do submódulo Nievo-AI de 8883d83 para fea5de1 na branch develop - Pedro Victor - 2026-12-15 - #11 - PENDING
+
+---
+
 2026-12-15 - [CHG] - Alteração da porta host do PostgreSQL local do serviço Auth para 5434
 
 Detalhes:
