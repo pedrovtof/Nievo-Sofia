@@ -24,6 +24,15 @@ YYYY-MM-DD - [TYPE] - [GENERAL-DESCRIPTION]
 
 ### Changelog
 
+2026-12-15 - [NEW] - Adição do endpoint de health check v1 e modularização do roteador de autenticação
+
+Detalhes:
+
+- Criação do controller GET /api/v1/health retornando resposta padronizada BaseApiSuccess (HTTP 200) - Pedro Victor - 2026-12-15 - #11 - PENDING
+- Renomeação do alias v1_auth_controller para v1_signup_controller e registro da rota de health em api/router.py - Pedro Victor - 2026-12-15 - #11 - PENDING
+
+---
+
 2026-10-30 - [TEST] - Cobertura unitária de todos os fluxos de retorno do serviço de cadastro
 
 Detalhes:
