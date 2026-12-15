@@ -24,6 +24,16 @@ YYYY-MM-DD - [TYPE] - [GENERAL-DESCRIPTION]
 
 ### Changelog
 
+2026-12-15 - [DOC] - Sincronização da documentação MkDocs, diagramas Mermaid e README do Auth
+
+Detalhes:
+
+- Atualização de health.md e auth-use-cases.md para GET /api/v1/health com diagramas de sequência atualizados - Pedro Victor - 2026-12-15 - #11 - PENDING
+- Adição de diagrama de classes da camada de API/health/Locust em auth.md, seção Load Testing em signup.md e documentação da porta 5434 em tables.md - Pedro Victor - 2026-12-15 - #11 - PENDING
+- Atualização de Code/Back-end/Auth/README.md com nova estrutura, porta 5434, requirements-dev.txt, Locust e endpoint GET /api/v1/health - Pedro Victor - 2026-12-15 - #11 - PENDING
+
+---
+
 2026-12-15 - [BUILD] - Atualização do ponteiro do submódulo Nievo-AI para fea5de1
 
 Detalhes:
