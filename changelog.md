@@ -24,6 +24,14 @@ YYYY-MM-DD - [TYPE] - [GENERAL-DESCRIPTION]
 
 ### Changelog
 
+2026-12-15 - [CHG] - Alteração da porta host do PostgreSQL local do serviço Auth para 5434
+
+Detalhes:
+
+- Atualização do mapeamento de porta host do serviço postgres_auth_a em Code/Infra/auth/docker-compose.yml de 5432 para 5434 - Pedro Victor - 2026-12-15 - #11 - PENDING
+
+---
+
 2026-12-15 - [TEST] - Adição de teste de carga Locust para signup e dependências de desenvolvimento
 
 Detalhes:
