@@ -24,6 +24,15 @@ YYYY-MM-DD - [TYPE] - [GENERAL-DESCRIPTION]
 
 ### Changelog
 
+2026-12-15 - [TEST] - Adição de testes unitários e de integração pytest para o endpoint GET /api/v1/health
+
+Detalhes:
+
+- Criação de testes unitários em test_health_controller.py validando HTTP 200, payload BaseApiSuccess (EStatusBaseApi.SUCESS) e registro da rota GET /health com response_model BaseApiResponse - Pedro Victor - 2026-12-15 - #11 - PENDING
+- Criação de testes de integração em test_health_endpoint.py cobrindo GET /api/v1/health (200), POST /api/v1/health (405), GET /health (404) e execução isolada sem dependência de PostgreSQL externo (suíte completa: 25 passed) - Pedro Victor - 2026-12-15 - #11 - PENDING
+
+---
+
 2026-12-15 - [DOC] - Sincronização da documentação MkDocs, diagramas Mermaid e README do Auth
 
 Detalhes:
