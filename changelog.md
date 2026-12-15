@@ -24,6 +24,15 @@ YYYY-MM-DD - [TYPE] - [GENERAL-DESCRIPTION]
 
 ### Changelog
 
+2026-12-15 - [TEST] - Adição de teste de carga Locust para signup e dependências de desenvolvimento
+
+Detalhes:
+
+- Criação do script Locust SingupUser para testes de carga em POST /api/v1/signup/user - Pedro Victor - 2026-12-15 - #11 - PENDING
+- Adição do arquivo Code/Back-end/Auth/requirements-dev.txt com dependências de desenvolvimento e testes (locust==2.48.0, pytest==9.2.0) - Pedro Victor - 2026-12-15 - #11 - PENDING
+
+---
+
 2026-12-15 - [NEW] - Adição do endpoint de health check v1 e modularização do roteador de autenticação
 
 Detalhes:
