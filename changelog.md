@@ -24,6 +24,16 @@ YYYY-MM-DD - [TYPE] - [GENERAL-DESCRIPTION]
 
 ### Changelog
 
+2026-12-20 - [BUILD] - Atualização do submódulo Nievo-AI e configuração multi-AI e MCP
+
+Detalhes:
+
+- Atualização do submódulo Nievo-AI na branch develop de fea5de1 para 880c5c6 - Pedro Victor - 2026-12-20 - #17 - PENDING
+- Adição/atualização dos 8 arquivos de diretrizes multi-AI (GEMINI.md, CLAUDE.md, AGENTS.md, DEEPSEEK.md, .github/copilot-instructions.md, .cursor/rules/nievo-rules.mdc, .windsurf/rules/nievo-rules.md e .clinerules/nievo-rules.md) e dos 15 symlinks virtuais hub-and-spoke apontando para .agents/ - Pedro Victor - 2026-12-20 - #17 - PENDING
+- Atualização de .gitignore (.mcp.json e .cursor/mcp.json), mcp_secrets_example.txt e .agents/plugins/nievo/mcp_config.example.json - Pedro Victor - 2026-12-20 - #17 - PENDING
+
+---
+
 2026-12-15 - [TEST] - Adição de testes unitários e de integração pytest para o endpoint GET /api/v1/health
 
 Detalhes:
