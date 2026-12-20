@@ -11,14 +11,14 @@
         "--servers",
         "brave,github-official,postman,gemini-api-docs,docker-docs,javadocs,terraform",
         "--secrets",
-        "<PROJECT_ROOT>/mcp_secrets.env"
+        "[[PROJECT_ROOT]]/mcp_secrets.env"
       ]
     },
     "stitch": {
       "type": "http",
       "url": "https://stitch.googleapis.com/mcp",
       "headers": {
-        "X-Goog-Api-Key": "<SUA_CHAVE_API_STITCH>"
+        "X-Goog-Api-Key": "[[SUA_CHAVE_API_STITCH]]"
       }
     }
   }
