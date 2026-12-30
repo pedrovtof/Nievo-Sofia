@@ -24,6 +24,16 @@ YYYY-MM-DD - [TYPE] - [GENERAL-DESCRIPTION]
 
 ### Changelog
 
+2026-12-30 - [BUILD] - Atualização do submódulo Nievo-AI, diretrizes multi-IA e novas skills e agents
+
+Detalhes:
+
+- Atualização do submódulo Nievo-AI na branch develop de 880c5c6 para 192e77b - Pedro Victor - 2026-12-30 - #19 - PENDING
+- Criação de links simbólicos relativos em .agents/agents/ para devops-admin e em .agents/skills/ para 28 novas skills (locust, dotnet-gen-context, dotnet-gen-startup e 25 skills de DevOps) - Pedro Victor - 2026-12-30 - #19 - PENDING
+- Sincronização dos 8 arquivos de diretrizes multi-IA via generate_directives.py e alinhamento do workflow gemini-pr-review.yml - Pedro Victor - 2026-12-30 - #19 - PENDING
+
+---
+
 2026-12-20 - [BUILD] - Atualização do submódulo Nievo-AI e configuração multi-AI e MCP
 
 Detalhes:
