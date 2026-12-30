@@ -1,0 +1,312 @@
+# Local Infrastructure Stack (Docker, Kubernetes & Terraform)
+
+## 1. Overview
+
+This document describes the declarative local infrastructure baseline for the **Sofia** platform across three modular layers:
+
+1. **Docker Local Data Stack ([`docker/`](../../../../docker/))**: Modular, one-concern-per-file Compose v2 stack providing persistent local **Redis**, **Apache Kafka (KRaft)**, and **ArcadeDB** services on a shared bridge network (`sofia-network`), bound strictly to host loopback (`127.0.0.1`) with hardened non-root containers and host-backed persistent volumes.
+2. **Kubernetes Minimal Baseline ([`kubernetes/`](../../../../kubernetes/))**: Declarative, one-resource-per-file Kustomize baseline for the stateless `sofia` API workload with non-root security context, read-only root filesystem, `/api/v1/health` probes, and default-deny least-privilege `NetworkPolicy` (intentionally excluding Redis, Kafka, and ArcadeDB workloads for now).
+3. **Terraform & Terragrunt Local-Only Baseline ([`terraform/`](../../../../terraform/))**: Strictly local Infrastructure as Code using only the `hashicorp/kubernetes` provider (`~> 2.30`) and a local Terraform state backend targeting local Kubernetes clusters (`kind`, `minikube`, `k3d`, `docker-desktop`, `rancher-desktop`, or `microk8s`) with zero cloud dependencies.
+
+> **Security Principle**: All version-controlled environment templates, ACL templates, Kubernetes Secrets, and Terraform secret variables contain **placeholders only** (`[[REPLACE_WITH_...]]`). Never commit local secret files, `.env*` files, `volumes/` data directories, or Terraform state files to Git.
+
+---
+
+## 2. Architecture Overview
+
+The following Mermaid diagram illustrates the local Docker data services, host-backed persistent volumes, loopback port bindings, and the minimal local Kubernetes workload topology:
+
+```mermaid
+flowchart LR
+    dev["Local Host Clients (127.0.0.1)"]
+
+    subgraph DockerStack ["Docker Local Data Stack (sofia-network)"]
+        redis[("sofia-redis (redis:7.4.2-alpine)")]
+        kafka[["sofia-kafka (apache/kafka:3.9.0 KRaft)"]]
+        arcade[("sofia-arcade-db (arcadedb:25.3.1)")]
+        kafka_ctrl["KRaft Controller Quorum (9093 Internal Only)"]
+
+        kafka --- kafka_ctrl
+    end
+
+    subgraph HostVolumes ["Host Persistent Volumes (chmod 700, Non-Root)"]
+        vol_redis[("volumes/redis (999:1000)")]
+        vol_kafka[("volumes/kafka (1000:1000)")]
+        vol_arcade[("volumes/arcade-db (1000:1000)")]
+    end
+
+    subgraph K8sStack ["Local Kubernetes Baseline (Kustomize / Terragrunt)"]
+        ingress_ns["ingress-nginx Namespace"]
+        netpol["NetworkPolicy: sofia-netpol"]
+        svc["Service: sofia-svc (ClusterIP 80 to 8000)"]
+        deploy["Deployment: sofia (Non-Root 1000:1000)"]
+        dns["kube-system: kube-dns (53/UDP and 53/TCP)"]
+
+        ingress_ns -->|"TCP 8000"| netpol
+        netpol --> svc
+        svc --> deploy
+        deploy -->|"DNS Egress Only"| dns
+    end
+
+    dev -->|"127.0.0.1:6379 (ACL)"| redis
+    dev -->|"127.0.0.1:9094 (EXTERNAL)"| kafka
+    dev -->|"127.0.0.1:2480 (HTTP) / 2424 (Binary)"| arcade
+
+    redis --> vol_redis
+    kafka --> vol_kafka
+    arcade --> vol_arcade
+```
+
+---
+
+## 3. Docker Local Data Stack (`docker/`)
+
+The local Docker layer follows a strict **one concern per file** structure (10 files total) under [`docker/`](../../../../docker/) using Compose project name `sofia`:
+
+- **Shared Network ([`docker/network.yaml`](../../../../docker/network.yaml))**: Declares the `sofia-network` bridge network shared by all local data services.
+- **Host-Backed Persistent Volumes ([`docker/volume.yaml`](../../../../docker/volume.yaml))**: Declares six bind-mounted named volumes rooted under `${PROJECT_ROOT}/volumes/{redis,kafka,arcade-db}`.
+- **Environment Template ([`docker/envs.example`](../../../../docker/envs.example))**: Placeholder-only variable template copied locally to `docker/envs.local`.
+
+### 3.1 Mandatory Host Pre-Creation & Security Prerequisites
+
+Before starting Docker Compose for the first time, you **must** pre-create all persistent volume directories with `chmod 700` permissions and matching non-root `chown` ownership, and prepare the local env and Redis ACL files. This prevents Docker from auto-creating world-traversable `0755 root:root` directories that break non-root containers.
+
+Run the following commands from the repository root:
+
+```bash
+# 1. Persistent volumes — Redis (redis:7.4.2-alpine -> UID:GID 999:1000)
+mkdir -p volumes/redis/data/redis volumes/redis/backups
+chmod 700 volumes/redis volumes/redis/data volumes/redis/data/redis volumes/redis/backups
+chown -R 999:1000 volumes/redis
+
+# 2. Persistent volumes — Apache Kafka (apache/kafka:3.9.0 -> UID:GID 1000:1000)
+mkdir -p volumes/kafka/data
+chmod 700 volumes/kafka volumes/kafka/data
+chown -R 1000:1000 volumes/kafka
+
+# 3. Persistent volumes — ArcadeDB (arcadedata/arcadedb:25.3.1 -> UID:GID 1000:1000)
+mkdir -p volumes/arcade-db/databases volumes/arcade-db/config volumes/arcade-db/backups
+chmod 700 volumes/arcade-db volumes/arcade-db/databases volumes/arcade-db/config volumes/arcade-db/backups
+chown -R 1000:1000 volumes/arcade-db
+
+# 4. Local environment file (replace every [[REPLACE_WITH_...]] placeholder)
+cp docker/envs.example docker/envs.local
+chmod 600 docker/envs.local
+
+# 5. Local Redis ACL file (replace every [[REPLACE_WITH_...]] placeholder to match docker/envs.local)
+mkdir -p docker/secrets && chmod 700 docker/secrets
+cp docker/redis/users.acl.example docker/secrets/redis-users.acl
+chmod 400 docker/secrets/redis-users.acl
+chown 999:1000 docker/secrets/redis-users.acl
+```
+
+To generate a valid 22-character URL-safe base64 UUID for `KAFKA_CLUSTER_ID` in `docker/envs.local`:
+
+```bash
+python3 -c 'import uuid, base64; print(base64.urlsafe_b64encode(uuid.uuid4().bytes).decode().rstrip("="))'
+```
+
+### 3.2 Service Specifications
+
+#### Redis (`sofia-redis`)
+- **Files**: [`docker/redis.yaml`](../../../../docker/redis.yaml), [`docker/redis/redis.conf`](../../../../docker/redis/redis.conf), [`docker/redis/users.acl.example`](../../../../docker/redis/users.acl.example)
+- **Image & Topology**: `redis:7.4.2-alpine` (`REDIS_TAG`) in declarative Single-Instance Persistent mode.
+- **Durability & Memory**: Hybrid AOF + RDB persistence isolated under `dir /data/redis` (`appendonly yes`, `appendfsync everysec`, `aof-use-rdb-preamble yes`, RDB snapshots `900 1`, `300 10`, `60 10000`, `stop-writes-on-bgsave-error yes`), `maxmemory 256mb`, `maxmemory-policy allkeys-lru`.
+- **Hardening**: Non-root `user: "999:1000"`, `read_only: true`, `no-new-privileges:true`, `cap_drop: [ALL]`, `tmpfs` for `/tmp` and `/run` (`mode=0750`), `protected-mode yes`, read-only config/ACL mounts, and explicit ACL rules disabling `user default off` while restricting the application user (`-@dangerous -@admin -flushall -flushdb -debug -config -shutdown -module -keys`).
+- **Healthcheck & Resources**: Authenticated `redis-cli ping` (`PONG`) via `REDISCLI_AUTH` / `REDIS_HEALTHCHECK_USER`; limits `0.50 CPU / 512M RAM`, reservations `0.10 CPU / 128M RAM`, `stop_grace_period: 60s`.
+
+#### Apache Kafka (`sofia-kafka`)
+- **Files**: [`docker/kafka.yaml`](../../../../docker/kafka.yaml), [`docker/kafka/server.properties`](../../../../docker/kafka/server.properties)
+- **Image & Topology**: `apache/kafka:3.9.0` (`KAFKA_TAG`) in declarative KRaft Single-Node Combined mode (`process.roles=broker,controller`, `node.id=1`, `controller.quorum.voters=1@sofia-kafka:9093`, zero ZooKeeper).
+- **Listeners & Governance**: Separated listeners (`INTERNAL://sofia-kafka:9092` on `sofia-network`, `CONTROLLER://0.0.0.0:9093` strictly internal, `EXTERNAL://127.0.0.1:9094` loopback-only), `auto.create.topics.enable=false`, `controlled.shutdown.enable=true`, single-node replication factor `1`, and bounded retention (`168h` / `1 GiB` per partition, `256 MiB` segments, `1 MiB` max message size).
+- **Hardening**: Non-root `user: "1000:1000"`, `read_only: true`, `no-new-privileges:true`, `cap_drop: [ALL]`, `tmpfs` for `/tmp`, `/opt/kafka/config`, and `/opt/kafka/logs`, and read-only mount at `/mnt/shared/config/server.properties` (merged cleanly at startup by the Kafka wrapper).
+- **Healthcheck & Resources**: `kafka-broker-api-versions.sh --bootstrap-server 127.0.0.1:9092`; JVM heap `KAFKA_HEAP_SIZE=512m` (`-Xms512m -Xmx512m`), container limits `1.00 CPU / 1536M RAM`, reservations `0.25 CPU / 512M RAM`, `stop_grace_period: 60s`.
+
+#### ArcadeDB (`sofia-arcade-db`)
+- **Files**: [`docker/arcade-db.yaml`](../../../../docker/arcade-db.yaml), [`docker/arcade-db/server-groups.json`](../../../../docker/arcade-db/server-groups.json)
+- **Image & Topology**: `arcadedata/arcadedb:25.3.1` (`ARCADEDB_TAG`) in declarative Single-Instance Persistent Multi-Model mode (`-Darcadedb.ha.enabled=false`). On first startup, the entrypoint copies the read-only seed `/etc/arcadedb-seed/server-groups.json` into `/home/arcadedb/config/server-groups.json` if not yet present (defining `admin` and bounded `reader` groups).
+- **Protocol Collision Avoidance**: Optional multi-protocol compatibility plugins (Bolt `:7687`, Postgres wire `:5432`, Gremlin `:8182`, Redis `:6379`, MongoDB `:27017`, gRPC `:50051`) remain disabled so ArcadeDB never conflicts with `sofia-redis` (`:6379`) or local PostgreSQL (`:5432` / `:5434`).
+- **Hardening**: Non-root `user: "1000:1000"`, `read_only: true`, `no-new-privileges:true`, `cap_drop: [ALL]`, `tmpfs` for `/tmp` and `/home/arcadedb/log` (`mode=0750`), root password supplied via `ARCADEDB_ROOT_PASSWORD`, and loopback-only bindings for HTTP/Web Studio (`2480`) and Binary (`2424`).
+- **Healthcheck & Resources**: `curl -fsS http://127.0.0.1:2480/api/v1/ready`; JVM memory `-Xms512m -Xmx1g` (`ARCADEDB_JVM_MEMORY`), container limits `1.00 CPU / 2G RAM`, reservations `0.25 CPU / 512M RAM`, `stop_grace_period: 60s`.
+
+### 3.3 Multi-File Docker Compose v2 Commands
+
+Run all commands from the repository root using Docker Compose v2:
+
+```bash
+# Validate merged Compose configuration (read-only)
+docker compose \
+  -f docker/network.yaml \
+  -f docker/volume.yaml \
+  -f docker/redis.yaml \
+  -f docker/kafka.yaml \
+  -f docker/arcade-db.yaml \
+  --env-file docker/envs.local config
+
+# Start the full local data stack (Redis + Kafka + ArcadeDB)
+docker compose \
+  -f docker/network.yaml \
+  -f docker/volume.yaml \
+  -f docker/redis.yaml \
+  -f docker/kafka.yaml \
+  -f docker/arcade-db.yaml \
+  --env-file docker/envs.local up -d
+
+# Stop containers (preserves host-backed persistent volumes under volumes/)
+docker compose \
+  -f docker/network.yaml \
+  -f docker/volume.yaml \
+  -f docker/redis.yaml \
+  -f docker/kafka.yaml \
+  -f docker/arcade-db.yaml \
+  --env-file docker/envs.local down
+```
+
+> **Selective Startup**: Because each service is isolated in its own file, you can start a single service by combining `docker/network.yaml` and `docker/volume.yaml` with only the desired service file (for example, `-f docker/redis.yaml`).
+
+---
+
+## 4. Local Port Matrix
+
+All local services are mapped to avoid host port collisions across the new `docker/` data stack and pre-existing Sofia local services:
+
+| Service | Source File | Host Bind | Host Port | Container Port | Scope / Protocol | Notes |
+| :--- | :--- | :---: | :---: | :---: | :--- | :--- |
+| `sofia-redis` | [`docker/redis.yaml`](../../../../docker/redis.yaml) | `127.0.0.1` | `6379` | `6379` | Loopback / RESP | Overridable via `REDIS_HOST_PORT`; ACL required |
+| `sofia-kafka` | [`docker/kafka.yaml`](../../../../docker/kafka.yaml) | Internal | — | `9092` | `sofia-network` / Kafka `INTERNAL` | Container-to-container broker (`sofia-kafka:9092`) |
+| `sofia-kafka` | [`docker/kafka.yaml`](../../../../docker/kafka.yaml) | Internal | — | `9093` | Internal / KRaft `CONTROLLER` | Quorum port strictly internal (never published) |
+| `sofia-kafka` | [`docker/kafka.yaml`](../../../../docker/kafka.yaml) | `127.0.0.1` | `9094` | `9094` | Loopback / Kafka `EXTERNAL` | Overridable via `KAFKA_EXTERNAL_HOST_PORT` |
+| `sofia-arcade-db` | [`docker/arcade-db.yaml`](../../../../docker/arcade-db.yaml) | `127.0.0.1` | `2480` | `2480` | Loopback / HTTP & Web Studio | Overridable via `ARCADEDB_HTTP_PORT`; `/api/v1/ready` |
+| `sofia-arcade-db` | [`docker/arcade-db.yaml`](../../../../docker/arcade-db.yaml) | `127.0.0.1` | `2424` | `2424` | Loopback / Binary | Overridable via `ARCADEDB_BINARY_PORT` |
+| `postgres_node_auth_a` | [`Code/Infra/auth/docker-compose.yml`](../../../../Code/Infra/auth/docker-compose.yml) | Host | `5434` | `5432` | Local / PostgreSQL | Pre-existing Auth service database (`accounts`) |
+| `sofia` (API / K8s) | [`kubernetes/service.yaml`](../../../../kubernetes/service.yaml) | Cluster | `80` (Service) | `8000` | `ClusterIP` / HTTP | Health & readiness probes at `/api/v1/health` |
+| `sofia-app-docs` | [`Documentation/docker-compose.yml`](../../../../Documentation/docker-compose.yml) | Host | `8030` | `8000` | Local / MkDocs Material | Local documentation server |
+
+---
+
+## 5. Kubernetes Minimal Baseline (`kubernetes/`)
+
+The [`kubernetes/`](../../../../kubernetes/) directory provides a hardened, **one-resource-per-file** Kustomize baseline (8 files) for the stateless `sofia` application workload. Stateful data services (Redis, Kafka, ArcadeDB) are intentionally omitted from Kubernetes at this stage and remain in the local Docker stack.
+
+### 5.1 Manifest Inventory
+
+| File | Kind | Resource Name | Key Configuration |
+| :--- | :--- | :--- | :--- |
+| [`namespace.yaml`](../../../../kubernetes/namespace.yaml) | `Namespace` | `sofia` | Dedicated application namespace (`managed-by: kustomize`) |
+| [`serviceaccount.yaml`](../../../../kubernetes/serviceaccount.yaml) | `ServiceAccount` | `sofia-sa` | `automountServiceAccountToken: false` |
+| [`configmap.yaml`](../../../../kubernetes/configmap.yaml) | `ConfigMap` | `sofia-config` | `APP_ENV: "development"`, `LOG_LEVEL: "info"` |
+| [`secret.yaml`](../../../../kubernetes/secret.yaml) | `Secret` | `sofia-secret` | `Opaque`; placeholder-only `APP_SECRET_KEY` (inject real secrets at deploy time) |
+| [`deployment.yaml`](../../../../kubernetes/deployment.yaml) | `Deployment` | `sofia` | `sofia-api:[[IMAGE_TAG]]`, `replicas: 2`, port `8000`, non-root `1000:1000`, `RuntimeDefault` seccomp, `readOnlyRootFilesystem: true`, `drop: [ALL]`, probes `/api/v1/health`, `100m/128Mi` req – `500m/512Mi` limit |
+| [`service.yaml`](../../../../kubernetes/service.yaml) | `Service` | `sofia-svc` | `ClusterIP` mapping `80/TCP` to target port `http` (`8000/TCP`) |
+| [`networkpolicy.yaml`](../../../../kubernetes/networkpolicy.yaml) | `NetworkPolicy` | `sofia-netpol` | Default-deny `Ingress` + `Egress`: ingress only from namespace `ingress-nginx` on `8000/TCP`; egress only to `kube-dns` in `kube-system` on `53/UDP` and `53/TCP` |
+| [`kustomization.yaml`](../../../../kubernetes/kustomization.yaml) | `Kustomization` | — | Entrypoint assembling all 7 resources into namespace `sofia` |
+
+### 5.2 Render & Validation Commands
+
+```bash
+# Render all manifests locally without contacting a cluster
+kubectl kustomize kubernetes/
+
+# Client-side dry-run against a configured local cluster
+kubectl apply -k kubernetes/ --dry-run=client
+```
+
+> **Before Deployment**: Replace `[[IMAGE_TAG]]` in `deployment.yaml` (or via a Kustomize image override) and supply `APP_SECRET_KEY` through External Secrets Operator, Sealed Secrets, or secure CI/CD injection rather than committing credentials to `secret.yaml`. When adding in-cluster databases, brokers, or external APIs, declare explicit egress rules in `networkpolicy.yaml`.
+
+---
+
+## 6. Terraform & Terragrunt Minimal Local-Only Baseline (`terraform/`)
+
+The [`terraform/`](../../../../terraform/) directory provides a strictly **local-only** IaC layout (19 files, zero cloud providers) that provisions the minimal `sofia` workload onto a local Kubernetes cluster (`kind`, `minikube`, `k3d`, `docker-desktop`, `rancher-desktop`, or `microk8s`) using Terraform `>= 1.6.0` and `hashicorp/kubernetes` (`~> 2.30`).
+
+### 6.1 Directory & Module Structure
+
+- **Root Terragrunt ([`terraform/terragrunt.hcl`](../../../../terraform/terragrunt.hcl))**:
+  - Generates `backend.tf` configured with `backend = "local"` storing state under gitignored `terraform/.state/<relative_path>/terraform.tfstate`.
+  - Supplies global inputs: `app_name = "sofia"`, `kubeconfig_path = "~/.kube/config"`, and `kubeconfig_context = "[[KUBECONFIG_CONTEXT]]"`.
+- **Local `dev` Environment ([`terraform/environment/dev/terragrunt.hcl`](../../../../terraform/environment/dev/terragrunt.hcl))**:
+  - Targets namespace `sofia-dev`, `replicas = 1`, `image = "sofia-api:[[IMAGE_TAG]]"`, `image_pull_policy = "IfNotPresent"`, `container_port = 8000`, `service_port = 80`, `service_type = "ClusterIP"`, probes `/api/v1/health`, `config_data = { LOG_LEVEL = "debug" }`, and reads `app_secret_placeholder` from `TF_VAR_app_secret_placeholder` (defaulting to `[[REPLACE_WITH_LOCAL_SECRET]]`).
+- **Root Module ([`terraform/modules/`](../../../../terraform/modules/) — 8 concern-separated files)**:
+  - `versions.tf`, `providers.tf`, `variables.tf` (with validations restricting `image_pull_policy` to `IfNotPresent`/`Never` and `service_type` to `ClusterIP`/`NodePort`), `locals.tf`, `data_sources.tf` (read-only reference examples), `secrets.tf` (`sensitive = true` placeholder variables), `main.tf`, and `outputs.tf` (including a `kubectl port-forward` `local_access_hint`).
+- **Kubernetes Sub-Module ([`terraform/modules/kubernetes/`](../../../../terraform/modules/kubernetes/) — 9 resource-separated files)**:
+  - `versions.tf`, `variables.tf`, `namespace.tf`, `service_account.tf` (`automount_service_account_token = false`), `configmap.tf`, `secret.tf` (`Opaque`), `deployment.tf` (non-root `1000:1000`, `RuntimeDefault` seccomp, `read_only_root_filesystem = true`, `drop = ["ALL"]`, `/api/v1/health` probes), `service.tf`, and `outputs.tf`.
+
+### 6.2 Local Usage Notes
+
+```bash
+# 1. Point kubeconfig_context to your local cluster context (e.g., kind-sofia, minikube, docker-desktop)
+# 2. Export a local development secret in your shell (never commit real secrets or *.tfvars)
+export TF_VAR_app_secret_placeholder="your-local-dev-secret"
+
+# 3. Inspect execution plan from the dev environment directory
+cd terraform/environment/dev
+terragrunt plan
+```
+
+---
+
+## 7. Recommended `.gitignore` Exclusions
+
+The root [`.gitignore`](../../../../.gitignore) was not modified when scaffolding these manifests. Before starting the Docker data stack or running Terraform/Terragrunt locally, ensure the following patterns are present in `.gitignore` so runtime data, local credentials, and Terraform state are never tracked by Git:
+
+```gitignore
+# Local Docker persistent volumes, runtime env, and Redis ACL secrets
+volumes/
+docker/envs.local
+docker/secrets/
+
+# Local Terraform / Terragrunt state, caches, and variable overrides
+terraform/.state/
+*.tfstate
+*.tfstate.*
+.terraform/
+.terragrunt-cache/
+*.tfvars
+```
+
+---
+
+## 8. Related Infrastructure Files
+
+### Docker (`docker/` — 10 files)
+- [`docker/network.yaml`](../../../../docker/network.yaml)
+- [`docker/volume.yaml`](../../../../docker/volume.yaml)
+- [`docker/envs.example`](../../../../docker/envs.example)
+- [`docker/redis.yaml`](../../../../docker/redis.yaml)
+- [`docker/redis/redis.conf`](../../../../docker/redis/redis.conf)
+- [`docker/redis/users.acl.example`](../../../../docker/redis/users.acl.example)
+- [`docker/kafka.yaml`](../../../../docker/kafka.yaml)
+- [`docker/kafka/server.properties`](../../../../docker/kafka/server.properties)
+- [`docker/arcade-db.yaml`](../../../../docker/arcade-db.yaml)
+- [`docker/arcade-db/server-groups.json`](../../../../docker/arcade-db/server-groups.json)
+
+### Kubernetes (`kubernetes/` — 8 files)
+- [`kubernetes/namespace.yaml`](../../../../kubernetes/namespace.yaml)
+- [`kubernetes/serviceaccount.yaml`](../../../../kubernetes/serviceaccount.yaml)
+- [`kubernetes/configmap.yaml`](../../../../kubernetes/configmap.yaml)
+- [`kubernetes/secret.yaml`](../../../../kubernetes/secret.yaml)
+- [`kubernetes/deployment.yaml`](../../../../kubernetes/deployment.yaml)
+- [`kubernetes/service.yaml`](../../../../kubernetes/service.yaml)
+- [`kubernetes/networkpolicy.yaml`](../../../../kubernetes/networkpolicy.yaml)
+- [`kubernetes/kustomization.yaml`](../../../../kubernetes/kustomization.yaml)
+
+### Terraform & Terragrunt (`terraform/` — 19 files)
+- [`terraform/terragrunt.hcl`](../../../../terraform/terragrunt.hcl)
+- [`terraform/environment/dev/terragrunt.hcl`](../../../../terraform/environment/dev/terragrunt.hcl)
+- [`terraform/modules/versions.tf`](../../../../terraform/modules/versions.tf)
+- [`terraform/modules/providers.tf`](../../../../terraform/modules/providers.tf)
+- [`terraform/modules/variables.tf`](../../../../terraform/modules/variables.tf)
+- [`terraform/modules/locals.tf`](../../../../terraform/modules/locals.tf)
+- [`terraform/modules/data_sources.tf`](../../../../terraform/modules/data_sources.tf)
+- [`terraform/modules/secrets.tf`](../../../../terraform/modules/secrets.tf)
+- [`terraform/modules/main.tf`](../../../../terraform/modules/main.tf)
+- [`terraform/modules/outputs.tf`](../../../../terraform/modules/outputs.tf)
+- [`terraform/modules/kubernetes/versions.tf`](../../../../terraform/modules/kubernetes/versions.tf)
+- [`terraform/modules/kubernetes/variables.tf`](../../../../terraform/modules/kubernetes/variables.tf)
+- [`terraform/modules/kubernetes/namespace.tf`](../../../../terraform/modules/kubernetes/namespace.tf)
+- [`terraform/modules/kubernetes/service_account.tf`](../../../../terraform/modules/kubernetes/service_account.tf)
+- [`terraform/modules/kubernetes/configmap.tf`](../../../../terraform/modules/kubernetes/configmap.tf)
+- [`terraform/modules/kubernetes/secret.tf`](../../../../terraform/modules/kubernetes/secret.tf)
+- [`terraform/modules/kubernetes/deployment.tf`](../../../../terraform/modules/kubernetes/deployment.tf)
+- [`terraform/modules/kubernetes/service.tf`](../../../../terraform/modules/kubernetes/service.tf)
+- [`terraform/modules/kubernetes/outputs.tf`](../../../../terraform/modules/kubernetes/outputs.tf)

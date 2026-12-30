@@ -1,0 +1,14 @@
+# Declarative Redis ACL template (placeholder-only).
+#
+# Copy to gitignored docker/secrets/redis-users.acl before starting Redis:
+#   mkdir -p docker/secrets && chmod 700 docker/secrets
+#   cp docker/redis/users.acl.example docker/secrets/redis-users.acl
+#   chmod 400 docker/secrets/redis-users.acl
+#   chown 999:1000 docker/secrets/redis-users.acl
+#
+# Replace every [[REPLACE_WITH_...]] token with strong local credentials matching
+# docker/envs.local. Never allow passwordless authentication or re-enable the default user.
+
+user default off
+user [[REPLACE_WITH_REDIS_ADMIN_USER]] on >[[REPLACE_WITH_REDIS_PASSWORD]] ~* &* +@all
+user [[REPLACE_WITH_REDIS_APP_USER]] on >[[REPLACE_WITH_REDIS_APP_PASSWORD]] ~* &* +@all -@dangerous -@admin -flushall -flushdb -debug -config -shutdown -module -keys

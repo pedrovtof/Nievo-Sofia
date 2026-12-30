@@ -1,0 +1,19 @@
+# Shared bridge network for local Sofia Docker services.
+# Usage with multi-file Compose v2:
+#   docker compose \
+#     -f docker/network.yaml \
+#     -f docker/volume.yaml \
+#     -f docker/redis.yaml \
+#     -f docker/kafka.yaml \
+#     -f docker/arcade-db.yaml \
+#     --env-file docker/envs.local config
+
+name: sofia
+
+networks:
+  sofia-network:
+    name: sofia-network
+    driver: bridge
+    labels:
+      app.name: "sofia"
+      managed-by: "docker-compose"

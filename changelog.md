@@ -24,6 +24,16 @@ YYYY-MM-DD - [TYPE] - [GENERAL-DESCRIPTION]
 
 ### Changelog
 
+2026-12-30 - [NEW] - Estruturação da infraestrutura local com Docker (Redis, Kafka, ArcadeDB), Kubernetes e Terraform
+
+Detalhes:
+
+- Criação dos manifestos Docker modulares em docker/ (network.yaml com sofia-network, volume.yaml com volumes persistentes sob volumes/, envs.example, redis.yaml + redis.conf e users.acl.example em redis:7.4.2-alpine, kafka.yaml + server.properties em apache/kafka:3.9.0 KRaft single-node e arcade-db.yaml + server-groups.json em arcadedata/arcadedb:25.3.1) - Pedro Victor - 2026-12-30 - #21 - PENDING
+- Criação da base mínima Kustomize em kubernetes/ (namespace, serviceaccount, configmap, secret, deployment, service, networkpolicy e kustomization) e da base Terragrunt/Terraform local-only em terraform/ (terragrunt.hcl, environment/dev e módulo kubernetes sem recursos cloud) - Pedro Victor - 2026-12-30 - #21 - PENDING
+- Criação da documentação técnica em Documentation/config/docs/infrastructure/local-infrastructure.md com registro na navegação do Documentation/config/mkdocs.yml e atualização do README.md - Pedro Victor - 2026-12-30 - #21 - PENDING
+
+---
+
 2026-12-30 - [BUILD] - Atualização do submódulo Nievo-AI, diretrizes multi-IA e novas skills e agents
 
 Detalhes:

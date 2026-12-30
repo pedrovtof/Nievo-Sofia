@@ -1,0 +1,42 @@
+# Default-deny least-privilege NetworkPolicy for sofia workloads.
+# Ingress is restricted strictly to the confirmed ingress-nginx namespace on the
+# public application port (8000/tcp); administrative, lifecycle, metrics, debug
+# (zpages/pprof), and internal cluster ports are never exposed to ingress traffic.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sofia-netpol
+  namespace: sofia
+  labels:
+    app.kubernetes.io/name: sofia
+    app.kubernetes.io/managed-by: kustomize
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: sofia
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+      ports:
+        - protocol: TCP
+          port: 8000
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # Add explicit egress rules here when connecting to in-cluster databases,
+    # message brokers, or external APIs.

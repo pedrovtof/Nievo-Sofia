@@ -1,0 +1,53 @@
+# Environment template for local Sofia Docker services (Redis, Kafka, ArcadeDB).
+#
+# Setup instructions:
+# 1. Copy this template to a gitignored local runtime file:
+#      cp docker/envs.example docker/envs.local
+#      chmod 600 docker/envs.local
+# 2. Create the local Redis ACL file from its template inside a gitignored directory:
+#      mkdir -p docker/secrets && chmod 700 docker/secrets
+#      cp docker/redis/users.acl.example docker/secrets/redis-users.acl
+#      chmod 400 docker/secrets/redis-users.acl
+#      chown 999:1000 docker/secrets/redis-users.acl
+# 3. Replace EVERY [[REPLACE_WITH_...]] placeholder in docker/envs.local and
+#    docker/secrets/redis-users.acl with strong local credentials.
+# 4. Pre-create persistent host volume directories with 0700 permissions and
+#    matching non-root ownership BEFORE running docker compose up:
+#      - Redis (999:1000):    ${PROJECT_ROOT}/volumes/redis/{data/redis,backups}
+#      - Kafka (1000:1000):   ${PROJECT_ROOT}/volumes/kafka/data
+#      - ArcadeDB (1000:1000): ${PROJECT_ROOT}/volumes/arcade-db/{databases,config,backups}
+# 5. Keep docker/envs.local, docker/secrets/, and volumes/ listed in .gitignore.
+
+# Global project settings
+APP_NAME=sofia
+APP_ENV=development
+LOG_LEVEL=info
+PROJECT_ROOT=/home/pedrovotf/Desktop/Projects/Nievo-Sofia
+
+# Redis (Declarative Single-Instance Persistent Mode)
+REDIS_APPLICATION=redis
+REDIS_TAG=7.4.2-alpine
+REDIS_HOST_PORT=6379
+REDIS_MAXMEMORY=256mb
+REDIS_MAXMEMORY_POLICY=allkeys-lru
+REDIS_ADMIN_USER=[[REPLACE_WITH_REDIS_ADMIN_USER]]
+REDIS_PASSWORD=[[REPLACE_WITH_REDIS_PASSWORD]]
+REDIS_APP_USER=[[REPLACE_WITH_REDIS_APP_USER]]
+REDIS_APP_PASSWORD=[[REPLACE_WITH_REDIS_APP_PASSWORD]]
+
+# Apache Kafka (Declarative KRaft Single-Node Combined Mode)
+# Generate a deterministic 22-char URL-safe base64 UUID for KAFKA_CLUSTER_ID locally, e.g.:
+#   python3 -c 'import uuid, base64; print(base64.urlsafe_b64encode(uuid.uuid4().bytes).decode().rstrip("="))'
+KAFKA_APPLICATION=kafka
+KAFKA_TAG=3.9.0
+KAFKA_EXTERNAL_HOST_PORT=9094
+KAFKA_HEAP_SIZE=512m
+KAFKA_CLUSTER_ID=[[REPLACE_WITH_KAFKA_CLUSTER_ID]]
+
+# ArcadeDB (Declarative Single-Instance Persistent Multi-Model Mode)
+ARCADEDB_APPLICATION=arcade-db
+ARCADEDB_TAG=25.3.1
+ARCADEDB_HTTP_PORT=2480
+ARCADEDB_BINARY_PORT=2424
+ARCADEDB_JVM_MEMORY=-Xms512m -Xmx1g
+ARCADEDB_ROOT_PASSWORD=[[REPLACE_WITH_ARCADEDB_ROOT_PASSWORD]]
