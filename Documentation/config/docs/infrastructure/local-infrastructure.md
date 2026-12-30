@@ -164,6 +164,19 @@ docker compose \
 
 > **Selective Startup**: Because each service is isolated in its own file, you can start a single service by combining `docker/network.yaml` and `docker/volume.yaml` with only the desired service file (for example, `-f docker/redis.yaml`).
 
+### 3.4 Makefile Shortcuts ([`makefile`](../../../../makefile))
+
+For day-to-day workflows from the repository root, the root [`makefile`](../../../../makefile) wraps the multi-file Compose v2 stack with six dedicated targets:
+
+| Target | Behavior |
+| :--- | :--- |
+| `make infra-check` | Verifies that `docker/envs.local`, `docker/secrets/redis-users.acl`, and every persistent volume directory under `volumes/{redis/data/redis,redis/backups,kafka/data,arcade-db/{databases,config,backups}}` exist; aborts with exact `chmod 700` and non-root `chown` (`999:1000` Redis, `1000:1000` Kafka & ArcadeDB) commands if anything is missing. |
+| `make infra-config` | Runs read-only Compose v2 validation (`docker compose ... config >/dev/null`), falling back to `docker/envs.example` when `docker/envs.local` is not yet present. |
+| `make infra-up` | Executes `infra-check`, starts Redis, Kafka, and ArcadeDB (`up -d`), and prints container status (`ps`). |
+| `make infra-down` | Stops and removes the stack containers (`down`) while preserving host-backed volumes under `volumes/`. |
+| `make infra-ps` | Displays the current status of the local Redis, Kafka, and ArcadeDB containers (`ps`). |
+| `make infra-logs` | Streams live container logs (`logs -f --tail=100`). |
+
 ---
 
 ## 4. Local Port Matrix
@@ -245,28 +258,39 @@ terragrunt plan
 
 ---
 
-## 7. Recommended `.gitignore` Exclusions
+## 7. Configured `.gitignore` Security Exclusions
 
-The root [`.gitignore`](../../../../.gitignore) was not modified when scaffolding these manifests. Before starting the Docker data stack or running Terraform/Terragrunt locally, ensure the following patterns are present in `.gitignore` so runtime data, local credentials, and Terraform state are never tracked by Git:
+All 14 local infrastructure security exclusions are **configured and active** in the root [`.gitignore`](../../../../.gitignore) so persistent data, runtime credentials, Kafka keystores, and Terraform/Terragrunt state are never tracked by Git:
 
 ```gitignore
-# Local Docker persistent volumes, runtime env, and Redis ACL secrets
+# Local persistent volumes and Docker runtime secrets
 volumes/
 docker/envs.local
 docker/secrets/
+appendonlydir/
 
-# Local Terraform / Terragrunt state, caches, and variable overrides
-terraform/.state/
+# Kafka local credentials and keystores
+*.jks
+*.p12
+*kafka-jaas*
+*kafka-credentials*
+
+# Terraform and Terragrunt local state, caches, and variable overrides
 *.tfstate
 *.tfstate.*
 .terraform/
 .terragrunt-cache/
+terraform/.state/
 *.tfvars
 ```
 
 ---
 
 ## 8. Related Infrastructure Files
+
+### Root Automation & Security Guards
+- [`makefile`](../../../../makefile)
+- [`.gitignore`](../../../../.gitignore)
 
 ### Docker (`docker/` — 10 files)
 - [`docker/network.yaml`](../../../../docker/network.yaml)

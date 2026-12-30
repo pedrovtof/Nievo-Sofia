@@ -60,7 +60,18 @@ cp docker/redis/users.acl.example docker/secrets/redis-users.acl
 chmod 400 docker/secrets/redis-users.acl && chown 999:1000 docker/secrets/redis-users.acl
 ```
 
-### Comandos Docker Compose v2 (Raiz do Repositório)
+### Comandos Makefile e Docker Compose v2 (Raiz do Repositório)
+
+O [`makefile`](makefile) na raiz disponibiliza atalhos prontos para operar o stack local de dados com validação prévia dos pré-requisitos:
+
+* `make infra-check` — valida a existência de `docker/envs.local`, `docker/secrets/redis-users.acl` e todos os subdiretórios sob `volumes/{redis,kafka,arcade-db}`, orientando `chmod 700` e `chown` não-root caso falte algum item;
+* `make infra-config` — validação estática da configuração mesclada do Docker Compose (`config >/dev/null`);
+* `make infra-up` — executa `infra-check`, sobe Redis, Kafka e ArcadeDB (`up -d`) e exibe `ps`;
+* `make infra-down` — para e remove os containers do stack (`down`, preservando os volumes);
+* `make infra-ps` — exibe o status dos containers do stack (`ps`);
+* `make infra-logs` — acompanha os logs em tempo real (`logs -f --tail=100`).
+
+Alternativamente, os comandos diretos do Docker Compose v2 também podem ser executados na raiz do repositório:
 
 ```bash
 # Validar configuração mesclada (somente leitura)
@@ -96,7 +107,7 @@ docker compose \
 | `sofia` (API / K8s) | Cluster | `80` (Svc) | `8000` | `ClusterIP` (`/api/v1/health`) |
 | `sofia-app-docs` (MkDocs) | Host | `8030` | `8000` | Documentação local |
 
-> **Exclusões recomendadas no `.gitignore`**: antes de iniciar os serviços locais ou executar Terraform/Terragrunt, certifique-se de manter `volumes/`, `docker/envs.local`, `docker/secrets/`, `terraform/.state/`, `*.tfstate`, `*.tfstate.*`, `.terraform/`, `.terragrunt-cache/` e `*.tfvars` ignorados no `.gitignore`.
+> **Exclusões configuradas no [`.gitignore`](.gitignore)**: as 14 regras de proteção para infraestrutura local já estão ativas no `.gitignore` (`volumes/`, `docker/envs.local`, `docker/secrets/`, `appendonlydir/`, `*.jks`, `*.p12`, `*kafka-jaas*`, `*kafka-credentials*`, `*.tfstate`, `*.tfstate.*`, `.terraform/`, `.terragrunt-cache/`, `terraform/.state/` e `*.tfvars`), impedindo o versionamento acidental de dados locais, credenciais, keystores e estado Terraform/Terragrunt.
 
 Para detalhes completos de arquitetura, manifests Kubernetes, módulos Terragrunt/Terraform e validação, consulte [Documentação de Infraestrutura Local](Documentation/config/docs/infrastructure/local-infrastructure.md).
 

@@ -24,6 +24,16 @@ YYYY-MM-DD - [TYPE] - [GENERAL-DESCRIPTION]
 
 ### Changelog
 
+2026-12-30 - [CHG] - Adição de regras de segurança no .gitignore e targets make infra-* no makefile para a stack Docker local
+
+Detalhes:
+
+- Adição de 14 exclusões de segurança no .gitignore cobrindo volumes/, docker/envs.local, docker/secrets/, appendonlydir/, keystores/credenciais Kafka e arquivos de state/cache/vars do Terraform/Terragrunt - Pedro Victor - 2026-12-30 - #21 - PENDING
+- Adição dos 6 targets make infra-check, infra-config, infra-up, infra-down, infra-ps e infra-logs no makefile com guarda pré-execução de permissões (chmod 700 e chown não-root) para subir e gerenciar o Docker Compose local - Pedro Victor - 2026-12-30 - #21 - PENDING
+- Sincronização da documentação em Documentation/config/docs/infrastructure/local-infrastructure.md e do README.md com os novos targets make infra-* e o status atualizado das regras do .gitignore - Pedro Victor - 2026-12-30 - #21 - PENDING
+
+---
+
 2026-12-30 - [NEW] - Estruturação da infraestrutura local com Docker (Redis, Kafka, ArcadeDB), Kubernetes e Terraform
 
 Detalhes:

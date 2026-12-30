@@ -2,9 +2,15 @@ GITHUB_SA=
 PYTHONPATH=.
 DOCUMENT_DOCKER_PATH=Documentation/docker-compose.yml
 AUTH_DOCKER_PATH=Code/Infra/auth/docker-compose.yml
+LOCAL_INFRA_ENV_FILE=docker/envs.local
+LOCAL_INFRA_ENV_EXAMPLE=docker/envs.example
+LOCAL_INFRA_REDIS_ACL=docker/secrets/redis-users.acl
+LOCAL_INFRA_COMPOSE_FILES=-f docker/network.yaml -f docker/volume.yaml -f docker/redis.yaml -f docker/kafka.yaml -f docker/arcade-db.yaml
+LOCAL_INFRA_COMPOSE=docker compose $(LOCAL_INFRA_COMPOSE_FILES) --env-file $(LOCAL_INFRA_ENV_FILE)
 
 DOCKER_TAG=xxxxxxxxx # https://generate-random.org/hashes md5 128 -> lower
 
+.PHONY: help docs-up docs-down auth-infra-up auth-infra-down infra-check infra-config infra-up infra-down infra-ps infra-logs
 
 define find.functions
 	@fgrep -h "##" $(MAKEFILE_LIST) | fgrep -v fgrep | sed -e 's/\\$$//' | sed -e 's/##//'
@@ -27,4 +33,82 @@ auth-infra-up: ## Create the auth infra
 
 auth-infra-down: ## Down the auth infra
 	docker compose -f $(AUTH_DOCKER_PATH) down 
+
+infra-check: ## Verify local env, Redis ACL, and 0700 non-root volume prerequisites
+	@missing=0; \
+	if [ ! -f "$(LOCAL_INFRA_ENV_FILE)" ]; then \
+		echo "[MISSING] $(LOCAL_INFRA_ENV_FILE) — create it from template:"; \
+		echo "  cp $(LOCAL_INFRA_ENV_EXAMPLE) $(LOCAL_INFRA_ENV_FILE) && chmod 600 $(LOCAL_INFRA_ENV_FILE)"; \
+		echo "  Then replace every [[REPLACE_WITH_...]] placeholder before startup."; \
+		missing=1; \
+	fi; \
+	if [ ! -f "$(LOCAL_INFRA_REDIS_ACL)" ]; then \
+		echo "[MISSING] $(LOCAL_INFRA_REDIS_ACL) — create it with restricted non-root ownership (999:1000):"; \
+		echo "  mkdir -p docker/secrets && chmod 700 docker/secrets"; \
+		echo "  cp docker/redis/users.acl.example $(LOCAL_INFRA_REDIS_ACL)"; \
+		echo "  chmod 400 $(LOCAL_INFRA_REDIS_ACL) && sudo chown 999:1000 $(LOCAL_INFRA_REDIS_ACL)"; \
+		missing=1; \
+	fi; \
+	for dir in volumes/redis/data/redis volumes/redis/backups; do \
+		if [ ! -d "$$dir" ]; then \
+			echo "[MISSING] $$dir — pre-create with chmod 700 and non-root UID:GID 999:1000 (redis:7.4.2-alpine):"; \
+			echo "  mkdir -p volumes/redis/data/redis volumes/redis/backups"; \
+			echo "  chmod 700 volumes/redis volumes/redis/data volumes/redis/data/redis volumes/redis/backups"; \
+			echo "  sudo chown -R 999:1000 volumes/redis"; \
+			missing=1; \
+			break; \
+		fi; \
+	done; \
+	if [ ! -d "volumes/kafka/data" ]; then \
+		echo "[MISSING] volumes/kafka/data — pre-create with chmod 700 and non-root UID:GID 1000:1000 (apache/kafka:3.9.0):"; \
+		echo "  mkdir -p volumes/kafka/data"; \
+		echo "  chmod 700 volumes/kafka volumes/kafka/data"; \
+		echo "  sudo chown -R 1000:1000 volumes/kafka"; \
+		missing=1; \
+	fi; \
+	for dir in volumes/arcade-db/databases volumes/arcade-db/config volumes/arcade-db/backups; do \
+		if [ ! -d "$$dir" ]; then \
+			echo "[MISSING] $$dir — pre-create with chmod 700 and non-root UID:GID 1000:1000 (arcadedata/arcadedb:25.3.1):"; \
+			echo "  mkdir -p volumes/arcade-db/databases volumes/arcade-db/config volumes/arcade-db/backups"; \
+			echo "  chmod 700 volumes/arcade-db volumes/arcade-db/databases volumes/arcade-db/config volumes/arcade-db/backups"; \
+			echo "  sudo chown -R 1000:1000 volumes/arcade-db"; \
+			missing=1; \
+			break; \
+		fi; \
+	done; \
+	if [ "$$missing" -ne 0 ]; then \
+		echo ""; \
+		echo "Aborted to prevent Docker from auto-creating 0755 root:root host directories or starting with missing secrets."; \
+		exit 1; \
+	fi; \
+	echo "All local infra prerequisites are present."
+
+infra-config: ## Validate local Redis, Kafka, and ArcadeDB Docker Compose configuration
+	@env_file="$(LOCAL_INFRA_ENV_FILE)"; \
+	if [ ! -f "$$env_file" ]; then \
+		env_file="$(LOCAL_INFRA_ENV_EXAMPLE)"; \
+		echo "Notice: $(LOCAL_INFRA_ENV_FILE) not found; validating against $$env_file."; \
+	fi; \
+	docker compose $(LOCAL_INFRA_COMPOSE_FILES) --env-file "$$env_file" config >/dev/null && \
+	echo "Docker Compose configuration is valid ($$env_file)."
+
+infra-up: infra-check ## Start local Redis, Kafka, and ArcadeDB services
+	$(LOCAL_INFRA_COMPOSE) up -d
+	$(LOCAL_INFRA_COMPOSE) ps
+
+infra-down: ## Stop local Redis, Kafka, and ArcadeDB services
+	@env_file="$(LOCAL_INFRA_ENV_FILE)"; \
+	if [ ! -f "$$env_file" ]; then env_file="$(LOCAL_INFRA_ENV_EXAMPLE)"; fi; \
+	docker compose $(LOCAL_INFRA_COMPOSE_FILES) --env-file "$$env_file" down
+
+infra-ps: ## Show status of local Redis, Kafka, and ArcadeDB services
+	@env_file="$(LOCAL_INFRA_ENV_FILE)"; \
+	if [ ! -f "$$env_file" ]; then env_file="$(LOCAL_INFRA_ENV_EXAMPLE)"; fi; \
+	docker compose $(LOCAL_INFRA_COMPOSE_FILES) --env-file "$$env_file" ps
+
+infra-logs: ## Follow logs of local Redis, Kafka, and ArcadeDB services
+	@env_file="$(LOCAL_INFRA_ENV_FILE)"; \
+	if [ ! -f "$$env_file" ]; then env_file="$(LOCAL_INFRA_ENV_EXAMPLE)"; fi; \
+	docker compose $(LOCAL_INFRA_COMPOSE_FILES) --env-file "$$env_file" logs -f --tail=100
+
 
