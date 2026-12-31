@@ -24,6 +24,16 @@ YYYY-MM-DD - [TYPE] - [GENERAL-DESCRIPTION]
 
 ### Changelog
 
+2026-12-31 - [BUILD] - Adição de pipelines CI/CD no GitHub Actions para infraestrutura Docker e testes Python Auth
+
+Detalhes:
+
+- Criação do workflow .github/workflows/test-docker-infra.yml (Test Docker Infrastructure com gatilhos pull_request/push em develop/staging/main e workflow_dispatch, contents: read, concurrency cancel-in-progress, timeout-minutes: 10, zero secrets) validando YAML/JSON, docker compose --env-file docker/envs.example config completo/isolado e Documentation/docker-compose.yml, auditoria de hardening Docker/PostgreSQL/Redis/OpenBao/envs.example, guarda git ls-files contra arquivos sensíveis e validação de TABs no makefile - Pedro Victor - 2026-12-31 - #21 - PENDING
+- Criação do workflow .github/workflows/test-python-auth.yml (Test Python Auth com gatilhos pull_request/push em develop/staging/main e workflow_dispatch, contents: read, concurrency cancel-in-progress, timeout-minutes: 10, zero secrets) executando Python 3.14 com actions/setup-python@v6 e cache pip, checagem estática py_compile em src/**/*.py e locust/v1/signup/locustfile.py e execução isolada de pytest -v com mocks e unset PGSQL_DATABASE_PLATFORM_AUTH_ACCOUNTS_CONNECTION_STRING - Pedro Victor - 2026-12-31 - #21 - PENDING
+- Criação da documentação técnica em Documentation/config/docs/infrastructure/ci-cd.md e sincronização de Documentation/config/mkdocs.yml, Documentation/config/docs/infrastructure/local-infrastructure.md, README.md e Code/Back-end/Auth/README.md - Pedro Victor - 2026-12-31 - #21 - PENDING
+
+---
+
 2026-12-31 - [REFACTOR] - Migração e padronização do PostgreSQL local (sofia-postgres) para a stack modular Docker Compose v2
 
 Detalhes:

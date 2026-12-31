@@ -16,6 +16,7 @@ nav:
       - Schema & Tables: database/tables.md
   - Infrastructure:
       - Local Infrastructure Stack: infrastructure/local-infrastructure.md
+      - CI/CD Pipelines: infrastructure/ci-cd.md
 
 theme:
   name: material

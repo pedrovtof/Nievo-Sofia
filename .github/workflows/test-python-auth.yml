@@ -1,0 +1,79 @@
+name: "Test Python Auth"
+
+on:
+  pull_request:
+    branches: ["develop", "staging", "main"]
+    paths:
+      - "Code/Back-end/Auth/**"
+      - ".github/workflows/test-python-auth.yml"
+  push:
+    branches: ["develop", "staging", "main"]
+    paths:
+      - "Code/Back-end/Auth/**"
+      - ".github/workflows/test-python-auth.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "${{ github.workflow }}-${{ github.ref }}"
+  cancel-in-progress: true
+
+jobs:
+  test-python:
+    name: "Run Auth Python Static Check & Pytest Suite"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: "Code/Back-end/Auth"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: "pip"
+          cache-dependency-path: "Code/Back-end/Auth/requirements.txt"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Static syntax check (src and Locust script)
+        run: |
+          python - <<'PY'
+          import pathlib
+          import py_compile
+
+          src_files = sorted(pathlib.Path("src").rglob("*.py"))
+          if not src_files:
+              raise SystemExit("No Python source files found under src/.")
+
+          locust_script = pathlib.Path("locust/v1/signup/locustfile.py")
+          if not locust_script.is_file():
+              raise SystemExit(f"Missing expected Locust script: {locust_script}")
+
+          targets = [*src_files, locust_script]
+          for file_path in targets:
+              py_compile.compile(str(file_path), doraise=True)
+
+          print(f"[PY_COMPILE OK] Compiled {len(targets)} Python files successfully.")
+          PY
+
+      - name: Run unit and integration test suite
+        shell: bash
+        env:
+          PYTHONPATH: "src"
+          ENVIRONMENT: "test"
+          ENCODE_ENCRYPT_PASSWORD: "utf-8"
+          REGEX_FOR_PASSWORD: '^(?=.*[0-9])(?=.*[a-z])(?=.*[A-Z])(?=.*\W)(?!.* ).{8,16}$'
+          MIN_AGE_FOR_ACCOUNT: "8"
+          MAX_AGE_FOR_ACCOUNT: "90"
+        run: |
+          unset PGSQL_DATABASE_PLATFORM_AUTH_ACCOUNTS_CONNECTION_STRING
+          pytest -v

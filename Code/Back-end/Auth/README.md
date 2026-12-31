@@ -124,6 +124,20 @@ Ensure the Auth service is running and that an active `signup.terms` record exis
 locust -f locust/v1/signup/locustfile.py --host http://localhost:8000 --tags singup
 ```
 
+### 4.5 Automated Tests & CI (GitHub Actions)
+Unit and integration tests under `src/test/` run completely isolated with mocks (no PostgreSQL instance required). Every `pull_request` and `push` to `develop`, `staging`, or `main` affecting `Code/Back-end/Auth/**` triggers the [`.github/workflows/test-python-auth.yml`](../../../.github/workflows/test-python-auth.yml) workflow (Python `3.14`, `permissions: { contents: read }`, zero secrets), which performs static `py_compile` validation on `src/**/*.py` and `locust/v1/signup/locustfile.py` (without live load execution) followed by `pytest -v`.
+
+Run the same isolated suite locally from `Code/Back-end/Auth/`:
+```bash
+unset PGSQL_DATABASE_PLATFORM_AUTH_ACCOUNTS_CONNECTION_STRING
+PYTHONPATH="src" ENVIRONMENT="test" ENCODE_ENCRYPT_PASSWORD="utf-8" \
+REGEX_FOR_PASSWORD='^(?=.*[0-9])(?=.*[a-z])(?=.*[A-Z])(?=.*\W)(?!.* ).{8,16}$' \
+MIN_AGE_FOR_ACCOUNT="8" MAX_AGE_FOR_ACCOUNT="90" \
+pytest -v
+```
+
+For full pipeline details, triggers, and security guardrails, see [CI/CD Pipelines](../../../Documentation/config/docs/infrastructure/ci-cd.md).
+
 ---
 
 ## 5. Endpoints & Documentation

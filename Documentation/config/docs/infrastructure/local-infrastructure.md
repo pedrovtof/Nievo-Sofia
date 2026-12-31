@@ -404,6 +404,10 @@ terraform/.state/
 - [`makefile`](../../../../makefile)
 - [`.gitignore`](../../../../.gitignore)
 
+### CI/CD Validation & Documentation
+- [CI/CD Pipelines (GitHub Actions)](ci-cd.md)
+- [`.github/workflows/test-docker-infra.yml`](../../../../.github/workflows/test-docker-infra.yml)
+
 ### Docker (`docker/` — 18 files)
 - [`docker/network.yaml`](../../../../docker/network.yaml)
 - [`docker/volume.yaml`](../../../../docker/volume.yaml)

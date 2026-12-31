@@ -138,6 +138,18 @@ docker compose \
 
 Para detalhes completos de arquitetura, manifests Kubernetes, módulos Terragrunt/Terraform e validação, consulte [Documentação de Infraestrutura Local](Documentation/config/docs/infrastructure/local-infrastructure.md).
 
+## CI/CD (GitHub Actions)
+
+O repositório utiliza workflows automatizados de GitHub Actions sob [`.github/workflows/`](.github/workflows/) para validação contínua de infraestrutura, testes do microsserviço Auth e revisão automatizada de Pull Requests:
+
+| Workflow | Arquivo | Triggers e Branches | Escopo / Paths | Políticas e Segredos |
+| :--- | :--- | :--- | :--- | :--- |
+| **Test Docker Infrastructure** | [`test-docker-infra.yml`](.github/workflows/test-docker-infra.yml) | `pull_request` e `push` (`develop`, `staging`, `main`) + `workflow_dispatch` | `docker/**`, `makefile`, `Documentation/docker-compose.yml`, próprio workflow | `permissions: contents: read`, `concurrency` com `cancel-in-progress: true`, `timeout-minutes: 10`, **zero secrets**, validação estática/read-only (sintaxe YAML/JSON, `docker compose config`, auditoria de hardening, bloqueio de arquivos sensíveis via `git ls-files` e indentação por TAB no `makefile`, sem `docker compose up`/`docker build`) |
+| **Test Python Auth** | [`test-python-auth.yml`](.github/workflows/test-python-auth.yml) | `pull_request` e `push` (`develop`, `staging`, `main`) + `workflow_dispatch` | `Code/Back-end/Auth/**`, próprio workflow | `permissions: contents: read`, `concurrency` com `cancel-in-progress: true`, `timeout-minutes: 10`, **zero secrets**, Python `3.14` com cache `pip`, verificação estática `py_compile` (`src/` e `locust/v1/signup/locustfile.py`, sem execução ao vivo de carga) e `pytest -v` 100% isolado com mocks (sem container PostgreSQL) |
+| **Gemini PR Review** | [`gemini-pr-review.yml`](.github/workflows/gemini-pr-review.yml) | `pull_request` (todas as branches) | Todos os arquivos | `permissions: contents: read, pull-requests: write`; requer `${{ secrets.GEMINI_API_KEY }}` (`gemini-2.5-flash`) |
+
+Para o fluxo arquitetural completo em Mermaid, detalhamento dos steps, regras de auditoria de hardening e comandos de reprodução local, consulte a [Documentação de CI/CD](Documentation/config/docs/infrastructure/ci-cd.md).
+
 ---
 *Este projeto é mantido pela comunidade e focado no crescimento coletivo.*
 

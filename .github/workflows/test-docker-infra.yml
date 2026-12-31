@@ -1,0 +1,335 @@
+name: "Test Docker Infrastructure"
+
+on:
+  pull_request:
+    branches: ["develop", "staging", "main"]
+    paths:
+      - "docker/**"
+      - "makefile"
+      - "Documentation/docker-compose.yml"
+      - ".github/workflows/test-docker-infra.yml"
+  push:
+    branches: ["develop", "staging", "main"]
+    paths:
+      - "docker/**"
+      - "makefile"
+      - "Documentation/docker-compose.yml"
+      - ".github/workflows/test-docker-infra.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "${{ github.workflow }}-${{ github.ref }}"
+  cancel-in-progress: true
+
+jobs:
+  test-docker:
+    name: "Validate Docker Compose, Hardening & Makefile"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+
+      - name: Install PyYAML
+        run: python -m pip install --disable-pip-version-check --upgrade pip pyyaml
+
+      - name: Validate YAML and JSON syntax
+        run: |
+          python - <<'PY'
+          import json
+          import pathlib
+          import yaml
+
+          yaml_files = sorted(pathlib.Path("docker").glob("*.yaml"))
+          docs_compose = pathlib.Path("Documentation/docker-compose.yml")
+          if not yaml_files:
+              raise SystemExit("No Compose YAML files found under docker/.")
+          if not docs_compose.is_file():
+              raise SystemExit(f"Missing expected Compose file: {docs_compose}")
+
+          for path in [*yaml_files, docs_compose]:
+              parsed = yaml.safe_load(path.read_text(encoding="utf-8"))
+              if not isinstance(parsed, dict) or not parsed:
+                  raise SystemExit(f"Expected non-empty YAML mapping in {path}")
+              print(f"[YAML OK] {path}")
+
+          json_path = pathlib.Path("docker/arcade-db/server-groups.json")
+          if not json_path.is_file():
+              raise SystemExit(f"Missing expected JSON config: {json_path}")
+          parsed_json = json.loads(json_path.read_text(encoding="utf-8"))
+          if not isinstance(parsed_json, dict) or not parsed_json:
+              raise SystemExit(f"Expected non-empty JSON object in {json_path}")
+          print(f"[JSON OK] {json_path}")
+          PY
+
+      - name: Validate Docker Compose v2 configurations (read-only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker compose version
+
+          echo "Validating full 6-service Docker stack with docker/envs.example..."
+          docker compose \
+            -f docker/network.yaml \
+            -f docker/volume.yaml \
+            -f docker/postgres.yaml \
+            -f docker/redis.yaml \
+            -f docker/kafka.yaml \
+            -f docker/arcade-db.yaml \
+            -f docker/rustfs.yaml \
+            -f docker/openbao.yaml \
+            --env-file docker/envs.example config >/dev/null
+          echo "[COMPOSE OK] Full local data stack"
+
+          for service_file in \
+            docker/postgres.yaml \
+            docker/redis.yaml \
+            docker/kafka.yaml \
+            docker/arcade-db.yaml \
+            docker/rustfs.yaml \
+            docker/openbao.yaml; do
+            docker compose \
+              -f docker/network.yaml \
+              -f docker/volume.yaml \
+              -f "${service_file}" \
+              --env-file docker/envs.example config >/dev/null
+            echo "[COMPOSE OK] Isolated stack: ${service_file}"
+          done
+
+          docker compose -f Documentation/docker-compose.yml config >/dev/null
+          echo "[COMPOSE OK] Documentation/docker-compose.yml"
+
+      - name: Audit Docker security and hardening policies
+        run: |
+          python - <<'PY'
+          import pathlib
+          import re
+          import yaml
+
+          errors = []
+          service_files = [
+              pathlib.Path("docker/postgres.yaml"),
+              pathlib.Path("docker/redis.yaml"),
+              pathlib.Path("docker/kafka.yaml"),
+              pathlib.Path("docker/arcade-db.yaml"),
+              pathlib.Path("docker/rustfs.yaml"),
+              pathlib.Path("docker/openbao.yaml"),
+          ]
+          forbidden_published_container_ports = {"9093", "8201"}
+
+          for path in service_files:
+              data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+              services = data.get("services") or {}
+              if not services:
+                  errors.append(f"{path}: no services declared")
+                  continue
+
+              for svc_name, svc in services.items():
+                  prefix = f"{path} ({svc_name})"
+
+                  user = str(svc.get("user", "")).strip()
+                  if not user or user == "root":
+                      errors.append(f"{prefix}: missing non-root user")
+                  else:
+                      parts = user.split(":")
+                      if any(p in {"0", "root", ""} for p in parts):
+                          errors.append(f"{prefix}: user '{user}' must be non-root UID:GID")
+
+                  if svc.get("read_only") is not True:
+                      errors.append(f"{prefix}: read_only must be true")
+
+                  cap_drop = [str(c).upper() for c in (svc.get("cap_drop") or [])]
+                  if "ALL" not in cap_drop:
+                      errors.append(f"{prefix}: cap_drop must include ALL")
+
+                  cap_add = [str(c).upper() for c in (svc.get("cap_add") or [])]
+                  if "IPC_LOCK" in cap_add:
+                      errors.append(f"{prefix}: cap_add must not include IPC_LOCK")
+
+                  sec_opt = [str(s) for s in (svc.get("security_opt") or [])]
+                  if "no-new-privileges:true" not in sec_opt:
+                      errors.append(f"{prefix}: security_opt must include no-new-privileges:true")
+
+                  if svc.get("privileged") is True:
+                      errors.append(f"{prefix}: privileged mode is forbidden")
+
+                  if not svc.get("healthcheck"):
+                      errors.append(f"{prefix}: healthcheck is required")
+
+                  limits = (((svc.get("deploy") or {}).get("resources") or {}).get("limits") or {})
+                  if not limits.get("cpus") or not limits.get("memory"):
+                      errors.append(f"{prefix}: deploy.resources.limits must define cpus and memory")
+
+                  for port_entry in svc.get("ports") or []:
+                      if isinstance(port_entry, str):
+                          if not port_entry.startswith("127.0.0.1:"):
+                              errors.append(f"{prefix}: port '{port_entry}' must bind strictly to 127.0.0.1")
+                          container_port = port_entry.rsplit(":", 1)[-1].split("/", 1)[0]
+                          if container_port in forbidden_published_container_ports:
+                              errors.append(f"{prefix}: internal port {container_port} must never be published")
+                      elif isinstance(port_entry, dict):
+                          if port_entry.get("host_ip") != "127.0.0.1":
+                              errors.append(f"{prefix}: long-syntax port must set host_ip: 127.0.0.1")
+                          if str(port_entry.get("target", "")) in forbidden_published_container_ports:
+                              errors.append(f"{prefix}: internal target port {port_entry.get('target')} must never be published")
+
+                  for vol in svc.get("volumes") or []:
+                      vol_str = str(vol)
+                      if "docker.sock" in vol_str:
+                          errors.append(f"{prefix}: mounting docker.sock is forbidden ({vol_str})")
+
+          # PostgreSQL pg_hba.conf: enforce 100% scram-sha-256 and block wildcard CIDRs.
+          hba_path = pathlib.Path("docker/postgres/pg_hba.conf")
+          hba_lines = [
+              line.strip()
+              for line in hba_path.read_text(encoding="utf-8").splitlines()
+              if line.strip() and not line.lstrip().startswith("#")
+          ]
+          if not hba_lines:
+              errors.append(f"{hba_path}: no active authentication rules found")
+          for idx, line in enumerate(hba_lines, 1):
+              tokens = line.split()
+              if tokens[-1] != "scram-sha-256":
+                  errors.append(f"{hba_path}: rule #{idx} must use scram-sha-256 (found '{tokens[-1]}')")
+              if any(tok in {"trust", "md5", "0.0.0.0/0", "::/0"} for tok in tokens):
+                  errors.append(f"{hba_path}: forbidden token in rule #{idx}: {line}")
+
+          # Redis ACL template: default user must remain disabled.
+          acl_path = pathlib.Path("docker/redis/users.acl.example")
+          acl_lines = [
+              line.strip()
+              for line in acl_path.read_text(encoding="utf-8").splitlines()
+              if line.strip() and not line.lstrip().startswith("#")
+          ]
+          if "user default off" not in acl_lines:
+              errors.append(f"{acl_path}: must explicitly contain 'user default off'")
+
+          # OpenBao config.hcl: enforce disabled raw storage, authenticated metrics, HMAC audit, and no disable_mlock.
+          bao_path = pathlib.Path("docker/openbao/config.hcl")
+          bao_active = "\n".join(
+              line
+              for line in bao_path.read_text(encoding="utf-8").splitlines()
+              if not line.lstrip().startswith(("#", "//"))
+          )
+          required_bao_patterns = {
+              "raw_storage_endpoint = false": r"\braw_storage_endpoint\s*=\s*false\b",
+              "unauthenticated_metrics_access = false": r"\bunauthenticated_metrics_access\s*=\s*false\b",
+              'hmac_accessor = "true"': r'\bhmac_accessor\s*=\s*"true"',
+              'log_raw = "false"': r'\blog_raw\s*=\s*"false"',
+          }
+          for label, pattern in required_bao_patterns.items():
+              if not re.search(pattern, bao_active):
+                  errors.append(f"{bao_path}: missing required directive '{label}'")
+          if re.search(r"\bdisable_mlock\b", bao_active):
+              errors.append(f"{bao_path}: disable_mlock is removed in OpenBao v2.0+ and must not be set")
+
+          # Environment template: block known insecure default credentials in active assignments.
+          envs_example_path = pathlib.Path("docker/envs.example")
+          for line_no, raw_line in enumerate(envs_example_path.read_text(encoding="utf-8").splitlines(), 1):
+              line = raw_line.strip()
+              if not line or line.startswith("#"):
+                  continue
+              lowered = line.lower()
+              if "rustfsadmin" in lowered or "minioadmin" in lowered:
+                  errors.append(f"{envs_example_path}:{line_no}: insecure default credential detected")
+
+          if errors:
+              for err in errors:
+                  print(f"[HARDENING FAIL] {err}")
+              raise SystemExit(f"Hardening audit failed with {len(errors)} violation(s).")
+          print("[HARDENING OK] All Docker services and security configs passed hardening checks.")
+          PY
+
+      - name: Block versioned sensitive files in Git index
+        run: |
+          python - <<'PY'
+          import pathlib
+          import subprocess
+
+          tracked = subprocess.check_output(["git", "ls-files"], text=True).splitlines()
+          allowed_env_templates = {".env.example", ".env-example", ".env.template"}
+          violations = []
+
+          for rel_path in tracked:
+              p = pathlib.PurePosixPath(rel_path)
+              name = p.name.lower()
+              norm = rel_path.lower()
+
+              is_dotenv = (name == ".env" or name.startswith(".env.")) and name not in allowed_env_templates
+              is_envs_local = norm == "docker/envs.local" or name == "envs.local"
+              is_docker_secret = norm.startswith("docker/secrets/")
+              is_mcp_secrets = name == "mcp_secrets.env"
+              is_state_or_token = (
+                  name.endswith(".tfstate")
+                  or ".tfstate." in name
+                  or name == ".bao-token"
+                  or "unseal" in name
+                  or "root-token" in name
+              )
+
+              if any([is_dotenv, is_envs_local, is_docker_secret, is_mcp_secrets, is_state_or_token]):
+                  violations.append(rel_path)
+
+          if violations:
+              for item in violations:
+                  print(f"[SENSITIVE FILE TRACKED] {item}")
+              raise SystemExit(f"Blocked {len(violations)} sensitive file(s) tracked in Git.")
+          print("[GIT INDEX OK] No sensitive environment or secret files are tracked.")
+          PY
+
+      - name: Validate makefile TAB indentation
+        run: |
+          python - <<'PY'
+          import pathlib
+          import re
+
+          makefile_path = pathlib.Path("makefile")
+          if not makefile_path.is_file():
+              raise SystemExit("Root makefile not found.")
+
+          lines = makefile_path.read_text(encoding="utf-8").splitlines()
+          target_re = re.compile(r"^[A-Za-z0-9_.-][^:=]*:(?!=)")
+          in_recipe = False
+          in_define = False
+          bad_lines = []
+
+          for idx, line in enumerate(lines, 1):
+              stripped = line.strip()
+              if stripped.startswith("define "):
+                  in_define = True
+                  in_recipe = False
+                  continue
+              if stripped == "endef":
+                  in_define = False
+                  continue
+
+              if not stripped or stripped.startswith("#"):
+                  continue
+
+              if line.startswith("\t"):
+                  continue
+
+              if line.startswith(" "):
+                  if in_recipe or in_define:
+                      bad_lines.append((idx, line))
+                  continue
+
+              if target_re.match(line) and not line.startswith("."):
+                  in_recipe = True
+              else:
+                  in_recipe = False
+
+          if bad_lines:
+              for idx, content in bad_lines:
+                  print(f"[MAKEFILE TAB FAIL] Line {idx}: {content!r}")
+              raise SystemExit("Found space-indented recipe lines in makefile; recipes must use TABs.")
+          print("[MAKEFILE OK] All recipe lines use valid TAB indentation.")
+          PY
