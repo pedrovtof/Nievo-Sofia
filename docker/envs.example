@@ -22,7 +22,7 @@
 #      - PostgreSQL (70:70):    ${PROJECT_ROOT}/volumes/postgres
 #      - Redis (999:1000):      ${PROJECT_ROOT}/volumes/redis/{data/redis,backups}
 #      - Kafka (1000:1000):     ${PROJECT_ROOT}/volumes/kafka/data
-#      - ArcadeDB (1000:1000):  ${PROJECT_ROOT}/volumes/arcade-db/{databases,config,backups}
+#      - ArcadeDB (1001:1001):  ${PROJECT_ROOT}/volumes/arcade-db/{databases,config,backups}
 #      - RustFS (10001:10001):  ${PROJECT_ROOT}/volumes/rustfs/data
 #      - OpenBao (100:1000):    ${PROJECT_ROOT}/volumes/openbao/data
 # 5. Keep docker/envs.local, docker/secrets/, volumes/, *.sql.gz, *.dump,

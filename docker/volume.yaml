@@ -25,7 +25,8 @@
 #             /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/kafka/data
 #   chown -R 1000:1000 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/kafka
 #
-#   # ArcadeDB (arcadedata/arcadedb:25.3.1 -> UID:GID 1000:1000)
+#   # ArcadeDB (arcadedata/arcadedb:25.3.1 -> UID:GID 1001:1001; verify with:
+#   #   docker run --rm --entrypoint id arcadedata/arcadedb:25.3.1)
 #   mkdir -p /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/arcade-db/databases \
 #            /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/arcade-db/config \
 #            /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/arcade-db/backups
@@ -33,7 +34,7 @@
 #             /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/arcade-db/databases \
 #             /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/arcade-db/config \
 #             /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/arcade-db/backups
-#   chown -R 1000:1000 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/arcade-db
+#   chown -R 1001:1001 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/arcade-db
 #
 #   # RustFS (rustfs/rustfs:1.0.7 -> UID:GID 10001:10001)
 #   mkdir -p /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/rustfs/data

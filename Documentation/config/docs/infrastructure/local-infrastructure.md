@@ -38,7 +38,7 @@ flowchart LR
         vol_postgres[("volumes/postgres (70:70)")]
         vol_redis[("volumes/redis (999:1000)")]
         vol_kafka[("volumes/kafka (1000:1000)")]
-        vol_arcade[("volumes/arcade-db (1000:1000)")]
+        vol_arcade[("volumes/arcade-db (1001:1001)")]
         vol_rustfs[("volumes/rustfs (10001:10001)")]
         vol_openbao[("volumes/openbao (100:1000)")]
     end
@@ -111,10 +111,10 @@ mkdir -p volumes/kafka/data
 chmod 700 volumes/kafka volumes/kafka/data
 chown -R 1000:1000 volumes/kafka
 
-# 4. Persistent volumes — ArcadeDB (arcadedata/arcadedb:25.3.1 -> UID:GID 1000:1000)
+# 4. Persistent volumes — ArcadeDB (arcadedata/arcadedb:25.3.1 -> UID:GID 1001:1001)
 mkdir -p volumes/arcade-db/databases volumes/arcade-db/config volumes/arcade-db/backups
 chmod 700 volumes/arcade-db volumes/arcade-db/databases volumes/arcade-db/config volumes/arcade-db/backups
-chown -R 1000:1000 volumes/arcade-db
+sudo chown -R 1001:1001 volumes/arcade-db
 
 # 5. Persistent volumes — RustFS (rustfs/rustfs:1.0.7 -> UID:GID 10001:10001)
 mkdir -p volumes/rustfs/data
@@ -176,7 +176,7 @@ python3 -c 'import uuid, base64; print(next(s for _ in iter(int, 1) if not (s :=
 - **Files**: [`docker/arcade-db.yaml`](../../../../docker/arcade-db.yaml), [`docker/arcade-db/server-groups.json`](../../../../docker/arcade-db/server-groups.json)
 - **Image & Topology**: `arcadedata/arcadedb:25.3.1` (`ARCADEDB_TAG`) in declarative Single-Instance Persistent Multi-Model mode (`-Darcadedb.ha.enabled=false`). On first startup, the entrypoint copies the read-only seed `/etc/arcadedb-seed/server-groups.json` into `/home/arcadedb/config/server-groups.json` if not yet present (defining `admin` and bounded `reader` groups).
 - **Protocol Collision Avoidance**: Optional multi-protocol compatibility plugins (Bolt `:7687`, Postgres wire `:5432`, Gremlin `:8182`, Redis `:6379`, MongoDB `:27017`, gRPC `:50051`) remain disabled so ArcadeDB never conflicts with `sofia-redis` (`:6379`) or `sofia-postgres` (`:5432` / `:5434`).
-- **Hardening**: Non-root `user: "1000:1000"`, `read_only: true`, `no-new-privileges:true`, `cap_drop: [ALL]`, `tmpfs` for `/tmp` and `/home/arcadedb/log` (`mode=0750`), root password supplied via `ARCADEDB_ROOT_PASSWORD`, and loopback-only bindings for HTTP/Web Studio (`2480`) and Binary (`2424`).
+- **Hardening**: Non-root image-native `arcadedb` user (no `user:` override, since it is UID:GID `1001:1001`, not 1000, and `/home/arcadedb` is private), `read_only: true`, `no-new-privileges:true`, `cap_drop: [ALL]`, `tmpfs` for `/tmp` and `/home/arcadedb/log` (`mode=1777`), root password supplied via `ARCADEDB_ROOT_PASSWORD`, and loopback-only bindings for HTTP/Web Studio (`2480`) and Binary (`2424`).
 - **Healthcheck & Resources**: `curl -fsS http://127.0.0.1:2480/api/v1/ready`; JVM memory `-Xms512m -Xmx1g` (`ARCADEDB_JVM_MEMORY`), container limits `1.00 CPU / 2G RAM`, reservations `0.25 CPU / 512M RAM`, `stop_grace_period: 60s`.
 
 #### RustFS (`sofia-rustfs`)
@@ -268,7 +268,7 @@ For day-to-day workflows from the repository root, the root [`makefile`](../../.
 
 | Target | Behavior |
 | :--- | :--- |
-| `make infra-check` | Verifies that `docker/envs.local`, `docker/secrets/redis-users.acl`, `docker/secrets/unseal-key.txt`, and every persistent volume directory under `volumes/{postgres,redis/data/redis,redis/backups,kafka/data,arcade-db/{databases,config,backups},rustfs/data,openbao/data}` exist, and validates `KAFKA_CLUSTER_ID` as a 22-character URL-safe Base64 16-byte KRaft UUID; aborts with exact `chmod 700`/`400` and non-root `chown` (`70:70` PostgreSQL, `999:1000` Redis, `1000:1000` Kafka & ArcadeDB, `10001:10001` RustFS, `100:1000` OpenBao) or UUID generation commands if anything is missing or invalid. |
+| `make infra-check` | Verifies that `docker/envs.local`, `docker/secrets/redis-users.acl`, `docker/secrets/unseal-key.txt`, and every persistent volume directory under `volumes/{postgres,redis/data/redis,redis/backups,kafka/data,arcade-db/{databases,config,backups},rustfs/data,openbao/data}` exist, and validates `KAFKA_CLUSTER_ID` as a 22-character URL-safe Base64 16-byte KRaft UUID; aborts with exact `chmod 700`/`400` and non-root `chown` (`70:70` PostgreSQL, `999:1000` Redis, `1000:1000` Kafka, `1001:1001` ArcadeDB, `10001:10001` RustFS, `100:1000` OpenBao) or UUID generation commands if anything is missing or invalid. |
 | `make infra-config` | Runs read-only Compose v2 validation (`docker compose ... config >/dev/null`) across all six services, falling back to `docker/envs.example` when `docker/envs.local` is not yet present. |
 | `make infra-up` | Executes `infra-check`, starts PostgreSQL, Redis, Kafka, ArcadeDB, RustFS, and OpenBao (`up -d`), and prints container status (`ps`). |
 | `make infra-down` | Stops and removes the stack containers (`down`) and removes persisted runtime data under `volumes/` (using `sudo` fallback when required by `0700` non-root container UIDs) while preserving the pre-created directory structure and permissions. |

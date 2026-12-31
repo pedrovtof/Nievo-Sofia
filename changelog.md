@@ -24,6 +24,14 @@ YYYY-MM-DD - [TYPE] - [GENERAL-DESCRIPTION]
 
 ### Changelog
 
+2026-12-31 - [FIX] - Correção de Permission denied na inicialização do ArcadeDB (server.sh e /home/arcadedb/config)
+
+Detalhes:
+
+- Remoção do override user: "1000:1000" em docker/arcade-db.yaml para usar o usuário não-root arcadedb nativo da imagem (UID:GID 1001:1001, e cujo /home/arcadedb não é acessível por outros usuários), ajuste dos tmpfs /tmp e /home/arcadedb/log para mode=1777 e atualização dos alertas de chown para 1001:1001 em docker/arcade-db.yaml, docker/volume.yaml, docker/envs.example, makefile, README.md e Documentation/config/docs/infrastructure/local-infrastructure.md - Pedro Victor - 2026-12-31 - #21 - PENDING
+
+---
+
 2026-12-31 - [FIX] - Correção do bind do listener KRaft CONTROLLER do Apache Kafka 3.9.0 (KAFKA-18281) para hostname roteável sofia-kafka
 
 Detalhes:

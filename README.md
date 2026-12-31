@@ -32,7 +32,7 @@ O repositório inclui uma base declarativa de infraestrutura local dividida em t
   * **PostgreSQL (`sofia-postgres`)**: `postgres:17.4-alpine` em modo Single-Instance persistente (`127.0.0.1:5434` em loopback, banco padrão `accounts`, `PGDATA=/var/lib/postgresql/data/pgdata`, `--data-checksums`, `scram-sha-256` em 100% das regras de `docker/postgres/pg_hba.conf` sem `trust`/`md5`/`0.0.0.0/0`, `log_statement = 'ddl'` em `docker/postgres/postgresql.conf`, `shm_size: 256mb`, `read_only: true`, `cap_drop: [ALL]`, healthcheck `pg_isready`, limites `1.00 CPU / 1G RAM`, UID:GID `70:70`).
   * **Redis (`sofia-redis`)**: `redis:7.4.2-alpine` em modo Single-Instance persistente (AOF+RDB em `/data/redis`, `maxmemory 256mb` / `allkeys-lru`, `protected-mode yes`, ACL com `user default off` e usuário de aplicação restrito, `read_only: true`, UID:GID `999:1000`).
   * **Apache Kafka (`sofia-kafka`)**: `apache/kafka:3.9.0` em modo KRaft Single-Node Combined sem ZooKeeper (`INTERNAL :9092`, `CONTROLLER sofia-kafka:9093` estritamente interno com `hostname: sofia-kafka`, `EXTERNAL 127.0.0.1:9094`, `auto.create.topics.enable=false`, `KAFKA_HEAP_SIZE=512m`, `read_only: true`, seed de `docker/kafka/tools-log4j.properties` em `/opt/kafka/config` via `tmpfs` antes de `/etc/kafka/docker/run`, exigência de `KAFKA_CLUSTER_ID` como UUID Base64 URL-safe de 22 caracteres / 16 bytes, UID:GID `1000:1000`).
-  * **ArcadeDB (`sofia-arcade-db`)**: `arcadedata/arcadedb:25.3.1` em modo Single-Instance Multi-Model (`127.0.0.1:2480` HTTP/Studio, `127.0.0.1:2424` Binary, `-Xms512m -Xmx1g`, plugins extras desabilitados para evitar colisão com `sofia-redis` `:6379` e `sofia-postgres` `:5432`/`5434`, `read_only: true`, UID:GID `1000:1000`).
+  * **ArcadeDB (`sofia-arcade-db`)**: `arcadedata/arcadedb:25.3.1` em modo Single-Instance Multi-Model (`127.0.0.1:2480` HTTP/Studio, `127.0.0.1:2424` Binary, `-Xms512m -Xmx1g`, plugins extras desabilitados para evitar colisão com `sofia-redis` `:6379` e `sofia-postgres` `:5432`/`5434`, `read_only: true`, usuário não-root `arcadedb` nativo da imagem, UID:GID `1001:1001`).
   * **RustFS (`sofia-rustfs`)**: `rustfs/rustfs:1.0.7` em modo Single-Node / Single-Pool (SNSD) compatível com S3 (`127.0.0.1:9000` S3 API `/health`, `127.0.0.1:9001` Web Console — nunca expor na borda, região `us-east-1`, credenciais obrigatórias via `docker/envs.local` sem fallback padrão e sem `/` em `RUSTFS_ACCESS_KEY`, `read_only: true`, `cap_drop: [ALL]`, UID:GID `10001:10001`).
   * **OpenBao (`sofia-openbao`)**: `quay.io/openbao/openbao:2.5.1` em modo Single-Node Integrated Raft + Static Auto-Unseal (`127.0.0.1:8200` HTTP API/UI em loopback local, porta Raft `:8201` estritamente interna, chave estática de 32 bytes em `docker/secrets/unseal-key.txt` montada `:ro`, auditoria declarativa em `stdout` com `hmac_accessor=true` e `log_raw=false`, self-initialization declarativa criando `kv` v2 em `secret/`, políticas ACL `app-read` e `local-admin` com `deny` em `sys/raw/*`, auth `userpass` e usuário inicial `sofia-admin`, healthcheck sealed-safe `bao status` aceitando códigos `0` e `2`, `read_only: true`, `cap_drop: [ALL]`, sem `IPC_LOCK`/`disable_mlock`, UID:GID `100:1000`).
 * **Kubernetes — Base Mínima (`kubernetes/` — 8 arquivos)**: manifests Kustomize com um recurso por arquivo (`Namespace` `sofia`, `ServiceAccount` `sofia-sa` com `automountServiceAccountToken: false`, `ConfigMap`, `Secret` placeholder, `Deployment` `sofia-api:[[IMAGE_TAG]]` não-root `1000:1000` com `readOnlyRootFilesystem: true` e probes em `/api/v1/health`, `Service` `ClusterIP 80 -> 8000`, `NetworkPolicy` restritiva para `ingress-nginx` na porta `8000/tcp` e egresso apenas para `kube-dns` na porta `53`, e `kustomization.yaml`). Sem workloads de PostgreSQL/Redis/Kafka/ArcadeDB/RustFS/OpenBao nesta etapa.
@@ -43,7 +43,7 @@ O repositório inclui uma base declarativa de infraestrutura local dividida em t
 Antes da primeira execução do Docker Compose, pré-crie os diretórios de volumes com `chmod 700` e `chown` não-root (evitando criação automática `0755 root:root`), além dos arquivos locais de ambiente, ACL do Redis e chave estática do OpenBao:
 
 ```bash
-# Volumes persistentes (PostgreSQL 70:70; Redis 999:1000; Kafka e ArcadeDB 1000:1000; RustFS 10001:10001; OpenBao 100:1000)
+# Volumes persistentes (PostgreSQL 70:70; Redis 999:1000; Kafka 1000:1000; ArcadeDB 1001:1001; RustFS 10001:10001; OpenBao 100:1000)
 mkdir -p volumes/postgres
 chmod 700 volumes/postgres
 sudo chown -R 70:70 volumes/postgres
@@ -58,7 +58,7 @@ chown -R 1000:1000 volumes/kafka
 
 mkdir -p volumes/arcade-db/databases volumes/arcade-db/config volumes/arcade-db/backups
 chmod 700 volumes/arcade-db volumes/arcade-db/databases volumes/arcade-db/config volumes/arcade-db/backups
-chown -R 1000:1000 volumes/arcade-db
+sudo chown -R 1001:1001 volumes/arcade-db
 
 mkdir -p volumes/rustfs/data
 chmod 700 volumes/rustfs volumes/rustfs/data
@@ -81,7 +81,7 @@ chmod 400 docker/secrets/unseal-key.txt && sudo chown 100:1000 docker/secrets/un
 
 O [`makefile`](makefile) na raiz disponibiliza atalhos prontos para operar o stack local de dados com validação prévia dos pré-requisitos:
 
-* `make infra-check` — valida a existência de `docker/envs.local`, `docker/secrets/redis-users.acl`, `docker/secrets/unseal-key.txt` e todos os subdiretórios sob `volumes/{postgres,redis,kafka,arcade-db,rustfs,openbao}`, além de validar o formato de `KAFKA_CLUSTER_ID` (UUID Base64 URL-safe de 22 caracteres / 16 bytes para KRaft), orientando `chmod 700`/`400` e `chown` não-root (`70:70` PostgreSQL, `999:1000` Redis, `1000:1000` Kafka e ArcadeDB, `10001:10001` RustFS, `100:1000` OpenBao) caso falte algum item;
+* `make infra-check` — valida a existência de `docker/envs.local`, `docker/secrets/redis-users.acl`, `docker/secrets/unseal-key.txt` e todos os subdiretórios sob `volumes/{postgres,redis,kafka,arcade-db,rustfs,openbao}`, além de validar o formato de `KAFKA_CLUSTER_ID` (UUID Base64 URL-safe de 22 caracteres / 16 bytes para KRaft), orientando `chmod 700`/`400` e `chown` não-root (`70:70` PostgreSQL, `999:1000` Redis, `1000:1000` Kafka, `1001:1001` ArcadeDB, `10001:10001` RustFS, `100:1000` OpenBao) caso falte algum item;
 * `make infra-config` — validação estática da configuração mesclada do Docker Compose (`config >/dev/null`) para todos os seis serviços;
 * `make infra-up` — executa `infra-check`, sobe PostgreSQL, Redis, Kafka, ArcadeDB, RustFS e OpenBao (`up -d`) e exibe `ps`;
 * `make infra-down` — para e remove os containers do stack (`down`) e limpa os dados persistidos em `volumes/` (com fallback `sudo` para diretórios `0700` de UIDs não-root), preservando toda a estrutura de pastas e permissões;

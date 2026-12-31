@@ -80,10 +80,10 @@ infra-check: ## Verify local env, secrets (Redis ACL / OpenBao seal key), and 07
 	fi; \
 	for dir in volumes/arcade-db/databases volumes/arcade-db/config volumes/arcade-db/backups; do \
 		if [ ! -d "$$dir" ]; then \
-			echo "[MISSING] $$dir — pre-create with chmod 700 and non-root UID:GID 1000:1000 (arcadedata/arcadedb:25.3.1):"; \
+			echo "[MISSING] $$dir — pre-create with chmod 700 and non-root UID:GID 1001:1001 (arcadedata/arcadedb:25.3.1):"; \
 			echo "  mkdir -p volumes/arcade-db/databases volumes/arcade-db/config volumes/arcade-db/backups"; \
 			echo "  chmod 700 volumes/arcade-db volumes/arcade-db/databases volumes/arcade-db/config volumes/arcade-db/backups"; \
-			echo "  sudo chown -R 1000:1000 volumes/arcade-db"; \
+			echo "  sudo chown -R 1001:1001 volumes/arcade-db"; \
 			missing=1; \
 			break; \
 		fi; \

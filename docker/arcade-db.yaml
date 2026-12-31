@@ -7,7 +7,15 @@
 #     -f docker/arcade-db.yaml \
 #     --env-file docker/envs.local config
 #
-# Host pre-creation alert (run BEFORE first startup; UID:GID 1000:1000 for arcadedb):
+# Runtime user:
+#   The container runs as the image's own non-root "arcadedb" user. Forcing
+#   user: "1000:1000" breaks startup because the image's arcadedb user is
+#   UID:GID 1001:1001 and /home/arcadedb is not traversable by other users, which causes
+#   "Permission denied" on /home/arcadedb/bin/server.sh and /home/arcadedb/config.
+#   Verify with:
+#     docker run --rm --entrypoint id arcadedata/arcadedb:25.3.1
+#
+# Host pre-creation alert (run BEFORE first startup; UID:GID 1001:1001 for arcadedb):
 #   mkdir -p /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/arcade-db/databases \
 #            /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/arcade-db/config \
 #            /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/arcade-db/backups
@@ -15,7 +23,7 @@
 #             /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/arcade-db/databases \
 #             /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/arcade-db/config \
 #             /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/arcade-db/backups
-#   chown -R 1000:1000 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/arcade-db
+#   sudo chown -R 1001:1001 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/arcade-db
 #
 # Port policy:
 #   - 2480/tcp: HTTP/JSON API + Web Studio bound strictly to host loopback (127.0.0.1).
@@ -28,7 +36,6 @@ services:
   sofia-arcade-db:
     container_name: sofia-arcade-db
     image: "arcadedata/arcadedb:${ARCADEDB_TAG:-25.3.1}"
-    user: "1000:1000"
     entrypoint:
       - "/bin/sh"
       - "-c"
@@ -45,8 +52,8 @@ services:
     cap_drop:
       - "ALL"
     tmpfs:
-      - "/tmp:uid=1000,gid=1000,mode=0750"
-      - "/home/arcadedb/log:uid=1000,gid=1000,mode=0750"
+      - "/tmp:mode=1777"
+      - "/home/arcadedb/log:mode=1777"
     env_file:
       - path: ./envs.local
         required: false
