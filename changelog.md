@@ -24,6 +24,15 @@ YYYY-MM-DD - [TYPE] - [GENERAL-DESCRIPTION]
 
 ### Changelog
 
+2026-12-31 - [FIX] - Definição explícita de user "1001:1001" e tmpfs restrito no ArcadeDB para conformidade de hardening no CI
+
+Detalhes:
+
+- Adição explícita de user: "1001:1001" no serviço sofia-arcade-db em docker/arcade-db.yaml (alinhado ao usuário não-root nativo arcadedb UID:GID 1001:1001, atendendo à auditoria de hardening do workflow .github/workflows/test-docker-infra.yml sem enfraquecer o CI), restrição das montagens tmpfs /tmp e /home/arcadedb/log de mode=1777 para uid=1001,gid=1001,mode=0750 e atualização do comentário Runtime user - Pedro Victor - 2026-12-31 - #21 - PENDING
+- Sincronização da documentação em Documentation/config/docs/infrastructure/local-infrastructure.md e README.md refletindo user: "1001:1001" explícito e tmpfs uid=1001,gid=1001,mode=0750 no ArcadeDB - Pedro Victor - 2026-12-31 - #21 - PENDING
+
+---
+
 2026-12-31 - [CHG] - Remoção de arquivos legados de infraestrutura/Auth e separação dos marcadores de Front-end (mobile e web)
 
 Detalhes:
