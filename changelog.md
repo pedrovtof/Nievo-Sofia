@@ -24,6 +24,15 @@ YYYY-MM-DD - [TYPE] - [GENERAL-DESCRIPTION]
 
 ### Changelog
 
+2026-12-31 - [FIX] - Correção do bind do listener KRaft CONTROLLER do Apache Kafka 3.9.0 (KAFKA-18281) para hostname roteável sofia-kafka
+
+Detalhes:
+
+- Atualização de docker/kafka.yaml (adição de hostname: sofia-kafka) e docker/kafka/server.properties (CONTROLLER://sofia-kafka:9093 em vez de 0.0.0.0:9093) para atender à validação de endereço roteável de effectiveAdvertisedControllerListeners no Apache Kafka 3.9.0 (KAFKA-18281) mantendo o listener estritamente interno na rede sofia-network - Pedro Victor - 2026-12-31 - #21 - PENDING
+- Sincronização da documentação em Documentation/config/docs/infrastructure/local-infrastructure.md e do README.md com o listener CONTROLLER://sofia-kafka:9093 - Pedro Victor - 2026-12-31 - #21 - PENDING
+
+---
+
 2026-12-31 - [FIX] - Correção do bootstrap de logging CLI (tools-log4j.properties) do Apache Kafka e validação prévia do KAFKA_CLUSTER_ID KRaft
 
 Detalhes:

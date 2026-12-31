@@ -23,6 +23,7 @@ name: sofia
 services:
   sofia-kafka:
     container_name: sofia-kafka
+    hostname: sofia-kafka
     image: "apache/kafka:${KAFKA_TAG:-3.9.0}"
     user: "1000:1000"
     command:
