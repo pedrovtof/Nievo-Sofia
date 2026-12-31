@@ -3,6 +3,7 @@
 #   docker compose \
 #     -f docker/network.yaml \
 #     -f docker/volume.yaml \
+#     -f docker/postgres.yaml \
 #     -f docker/redis.yaml \
 #     -f docker/kafka.yaml \
 #     -f docker/arcade-db.yaml \

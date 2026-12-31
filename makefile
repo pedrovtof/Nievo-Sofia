@@ -1,17 +1,16 @@
 GITHUB_SA=
 PYTHONPATH=.
 DOCUMENT_DOCKER_PATH=Documentation/docker-compose.yml
-AUTH_DOCKER_PATH=Code/Infra/auth/docker-compose.yml
 LOCAL_INFRA_ENV_FILE=docker/envs.local
 LOCAL_INFRA_ENV_EXAMPLE=docker/envs.example
 LOCAL_INFRA_REDIS_ACL=docker/secrets/redis-users.acl
 LOCAL_INFRA_OPENBAO_UNSEAL_KEY=docker/secrets/unseal-key.txt
-LOCAL_INFRA_COMPOSE_FILES=-f docker/network.yaml -f docker/volume.yaml -f docker/redis.yaml -f docker/kafka.yaml -f docker/arcade-db.yaml -f docker/rustfs.yaml -f docker/openbao.yaml
+LOCAL_INFRA_COMPOSE_FILES=-f docker/network.yaml -f docker/volume.yaml -f docker/postgres.yaml -f docker/redis.yaml -f docker/kafka.yaml -f docker/arcade-db.yaml -f docker/rustfs.yaml -f docker/openbao.yaml
 LOCAL_INFRA_COMPOSE=docker compose $(LOCAL_INFRA_COMPOSE_FILES) --env-file $(LOCAL_INFRA_ENV_FILE)
 
 DOCKER_TAG=xxxxxxxxx # https://generate-random.org/hashes md5 128 -> lower
 
-.PHONY: help docs-up docs-down auth-infra-up auth-infra-down infra-check infra-config infra-up infra-down infra-ps infra-logs
+.PHONY: help docs-up docs-down infra-check infra-config infra-up infra-down infra-ps infra-logs
 
 define find.functions
 	@fgrep -h "##" $(MAKEFILE_LIST) | fgrep -v fgrep | sed -e 's/\\$$//' | sed -e 's/##//'
@@ -27,13 +26,6 @@ docs-up: ## Execute docker compose up for docs
 
 docs-down: ## Drop the container
 	docker compose -f $(DOCUMENT_DOCKER_PATH) down 
-
-auth-infra-up: ## Create the auth infra
-	docker compose -f $(AUTH_DOCKER_PATH) up -d 
-	docker ps -a
-
-auth-infra-down: ## Down the auth infra
-	docker compose -f $(AUTH_DOCKER_PATH) down 
 
 infra-check: ## Verify local env, secrets (Redis ACL / OpenBao seal key), and 0700 non-root volume prerequisites
 	@missing=0; \
@@ -55,6 +47,13 @@ infra-check: ## Verify local env, secrets (Redis ACL / OpenBao seal key), and 07
 		echo "  mkdir -p docker/secrets && chmod 700 docker/secrets"; \
 		echo "  openssl rand -out $(LOCAL_INFRA_OPENBAO_UNSEAL_KEY) 32"; \
 		echo "  chmod 400 $(LOCAL_INFRA_OPENBAO_UNSEAL_KEY) && sudo chown 100:1000 $(LOCAL_INFRA_OPENBAO_UNSEAL_KEY)"; \
+		missing=1; \
+	fi; \
+	if [ ! -d "volumes/postgres" ]; then \
+		echo "[MISSING] volumes/postgres — pre-create with chmod 700 and non-root UID:GID 70:70 (postgres:17.4-alpine):"; \
+		echo "  mkdir -p volumes/postgres"; \
+		echo "  chmod 700 volumes/postgres"; \
+		echo "  sudo chown -R 70:70 volumes/postgres"; \
 		missing=1; \
 	fi; \
 	for dir in volumes/redis/data/redis volumes/redis/backups; do \
@@ -105,7 +104,7 @@ infra-check: ## Verify local env, secrets (Redis ACL / OpenBao seal key), and 07
 	fi; \
 	echo "All local infra prerequisites are present."
 
-infra-config: ## Validate local Redis, Kafka, ArcadeDB, RustFS, and OpenBao Docker Compose configuration
+infra-config: ## Validate local PostgreSQL, Redis, Kafka, ArcadeDB, RustFS, and OpenBao Docker Compose configuration
 	@env_file="$(LOCAL_INFRA_ENV_FILE)"; \
 	if [ ! -f "$$env_file" ]; then \
 		env_file="$(LOCAL_INFRA_ENV_EXAMPLE)"; \
@@ -114,21 +113,21 @@ infra-config: ## Validate local Redis, Kafka, ArcadeDB, RustFS, and OpenBao Dock
 	docker compose $(LOCAL_INFRA_COMPOSE_FILES) --env-file "$$env_file" config >/dev/null && \
 	echo "Docker Compose configuration is valid ($$env_file)."
 
-infra-up: infra-check ## Start local Redis, Kafka, ArcadeDB, RustFS, and OpenBao services
+infra-up: infra-check ## Start local PostgreSQL, Redis, Kafka, ArcadeDB, RustFS, and OpenBao services
 	$(LOCAL_INFRA_COMPOSE) up -d
 	$(LOCAL_INFRA_COMPOSE) ps
 
-infra-down: ## Stop local Redis, Kafka, ArcadeDB, RustFS, and OpenBao services
+infra-down: ## Stop local PostgreSQL, Redis, Kafka, ArcadeDB, RustFS, and OpenBao services
 	@env_file="$(LOCAL_INFRA_ENV_FILE)"; \
 	if [ ! -f "$$env_file" ]; then env_file="$(LOCAL_INFRA_ENV_EXAMPLE)"; fi; \
 	docker compose $(LOCAL_INFRA_COMPOSE_FILES) --env-file "$$env_file" down
 
-infra-ps: ## Show status of local Redis, Kafka, ArcadeDB, RustFS, and OpenBao services
+infra-ps: ## Show status of local PostgreSQL, Redis, Kafka, ArcadeDB, RustFS, and OpenBao services
 	@env_file="$(LOCAL_INFRA_ENV_FILE)"; \
 	if [ ! -f "$$env_file" ]; then env_file="$(LOCAL_INFRA_ENV_EXAMPLE)"; fi; \
 	docker compose $(LOCAL_INFRA_COMPOSE_FILES) --env-file "$$env_file" ps
 
-infra-logs: ## Follow logs of local Redis, Kafka, ArcadeDB, RustFS, and OpenBao services
+infra-logs: ## Follow logs of local PostgreSQL, Redis, Kafka, ArcadeDB, RustFS, and OpenBao services
 	@env_file="$(LOCAL_INFRA_ENV_FILE)"; \
 	if [ ! -f "$$env_file" ]; then env_file="$(LOCAL_INFRA_ENV_EXAMPLE)"; fi; \
 	docker compose $(LOCAL_INFRA_COMPOSE_FILES) --env-file "$$env_file" logs -f --tail=100

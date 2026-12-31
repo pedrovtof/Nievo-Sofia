@@ -5,6 +5,11 @@
 # ownership matching each container user BEFORE starting Docker Compose so
 # Docker never auto-creates world-traversable 0755 root:root directories:
 #
+#   # PostgreSQL (postgres:17.4-alpine -> UID:GID 70:70)
+#   mkdir -p /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/postgres
+#   chmod 700 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/postgres
+#   chown -R 70:70 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/postgres
+#
 #   # Redis (redis:7.4.2-alpine -> UID:GID 999:1000)
 #   mkdir -p /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/redis/data/redis \
 #            /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/redis/backups
@@ -42,11 +47,23 @@
 #             /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/openbao/data
 #   chown -R 100:1000 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/openbao
 #
-# Ensure "volumes/", "docker/envs.local", and "docker/secrets/" are listed in .gitignore before running.
+# Ensure "volumes/", "docker/envs.local", "docker/secrets/", "*.sql.gz", and "*.dump" are listed in .gitignore before running.
 
 name: sofia
 
 volumes:
+  sofia-postgres-data:
+    name: sofia-postgres-data
+    driver: local
+    driver_opts:
+      type: "none"
+      o: "bind"
+      device: "${PROJECT_ROOT:-/home/pedrovotf/Desktop/Projects/Nievo-Sofia}/volumes/${POSTGRES_APPLICATION:-postgres}"
+    labels:
+      app.name: "sofia"
+      app.component: "postgres"
+      managed-by: "docker-compose"
+
   sofia-redis-data:
     name: sofia-redis-data
     driver: local

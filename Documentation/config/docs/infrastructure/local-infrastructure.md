@@ -4,8 +4,8 @@
 
 This document describes the declarative local infrastructure baseline for the **Sofia** platform across three modular layers:
 
-1. **Docker Local Data Stack ([`docker/`](../../../../docker/))**: Modular, one-concern-per-file Compose v2 stack providing persistent local **Redis**, **Apache Kafka (KRaft)**, **ArcadeDB**, **RustFS (S3)**, and **OpenBao (Secrets)** services on a shared bridge network (`sofia-network`), bound strictly to host loopback (`127.0.0.1`) with hardened non-root containers and host-backed persistent volumes.
-2. **Kubernetes Minimal Baseline ([`kubernetes/`](../../../../kubernetes/))**: Declarative, one-resource-per-file Kustomize baseline for the stateless `sofia` API workload with non-root security context, read-only root filesystem, `/api/v1/health` probes, and default-deny least-privilege `NetworkPolicy` (intentionally excluding Redis, Kafka, ArcadeDB, RustFS, and OpenBao workloads for now).
+1. **Docker Local Data Stack ([`docker/`](../../../../docker/))**: Modular, one-concern-per-file Compose v2 stack providing persistent local **PostgreSQL**, **Redis**, **Apache Kafka (KRaft)**, **ArcadeDB**, **RustFS (S3)**, and **OpenBao (Secrets)** services on a shared bridge network (`sofia-network`), bound strictly to host loopback (`127.0.0.1`) with hardened non-root containers and host-backed persistent volumes.
+2. **Kubernetes Minimal Baseline ([`kubernetes/`](../../../../kubernetes/))**: Declarative, one-resource-per-file Kustomize baseline for the stateless `sofia` API workload with non-root security context, read-only root filesystem, `/api/v1/health` probes, and default-deny least-privilege `NetworkPolicy` (intentionally excluding PostgreSQL, Redis, Kafka, ArcadeDB, RustFS, and OpenBao workloads for now).
 3. **Terraform & Terragrunt Local-Only Baseline ([`terraform/`](../../../../terraform/))**: Strictly local Infrastructure as Code using only the `hashicorp/kubernetes` provider (`~> 2.30`) and a local Terraform state backend targeting local Kubernetes clusters (`kind`, `minikube`, `k3d`, `docker-desktop`, `rancher-desktop`, or `microk8s`) with zero cloud dependencies.
 
 > **Security Principle**: All version-controlled environment templates, ACL templates, Kubernetes Secrets, and Terraform secret variables contain **placeholders only** (`[[REPLACE_WITH_...]]`). Never commit local secret files, `.env*` files, `volumes/` data directories, or Terraform state files to Git.
@@ -21,6 +21,7 @@ flowchart LR
     dev["Local Host Clients (127.0.0.1)"]
 
     subgraph DockerStack ["Docker Local Data Stack (sofia-network)"]
+        postgres[("sofia-postgres (postgres:17.4-alpine)")]
         redis[("sofia-redis (redis:7.4.2-alpine)")]
         kafka[["sofia-kafka (apache/kafka:3.9.0 KRaft)"]]
         arcade[("sofia-arcade-db (arcadedb:25.3.1)")]
@@ -34,6 +35,7 @@ flowchart LR
     end
 
     subgraph HostVolumes ["Host Persistent Volumes (chmod 700, Non-Root)"]
+        vol_postgres[("volumes/postgres (70:70)")]
         vol_redis[("volumes/redis (999:1000)")]
         vol_kafka[("volumes/kafka (1000:1000)")]
         vol_arcade[("volumes/arcade-db (1000:1000)")]
@@ -59,12 +61,14 @@ flowchart LR
         deploy -->|"DNS Egress Only"| dns
     end
 
+    dev -->|"127.0.0.1:5434 (PostgreSQL scram-sha-256)"| postgres
     dev -->|"127.0.0.1:6379 (ACL)"| redis
     dev -->|"127.0.0.1:9094 (EXTERNAL)"| kafka
     dev -->|"127.0.0.1:2480 (HTTP) / 2424 (Binary)"| arcade
     dev -->|"127.0.0.1:9000 (S3 API) / 9001 (Console)"| rustfs
     dev -->|"127.0.0.1:8200 (HTTP API / UI)"| openbao
 
+    postgres --> vol_postgres
     redis --> vol_redis
     kafka --> vol_kafka
     arcade --> vol_arcade
@@ -79,11 +83,11 @@ flowchart LR
 
 ## 3. Docker Local Data Stack (`docker/`)
 
-The local Docker layer follows a strict **one concern per file** structure (15 version-controlled files total) under [`docker/`](../../../../docker/) using Compose project name `sofia`:
+The local Docker layer follows a strict **one concern per file** structure (18 version-controlled files total across 6 services) under [`docker/`](../../../../docker/) using Compose project name `sofia`:
 
 - **Shared Network ([`docker/network.yaml`](../../../../docker/network.yaml))**: Declares the `sofia-network` bridge network shared by all local data services.
-- **Host-Backed Persistent Volumes ([`docker/volume.yaml`](../../../../docker/volume.yaml))**: Declares eight bind-mounted named volumes rooted under `${PROJECT_ROOT}/volumes/{redis,kafka,arcade-db,rustfs,openbao}`.
-- **Environment Template ([`docker/envs.example`](../../../../docker/envs.example))**: Placeholder-only variable template copied locally to `docker/envs.local`.
+- **Host-Backed Persistent Volumes ([`docker/volume.yaml`](../../../../docker/volume.yaml))**: Declares nine bind-mounted named volumes rooted under `${PROJECT_ROOT}/volumes/{postgres,redis,kafka,arcade-db,rustfs,openbao}`.
+- **Environment Template ([`docker/envs.example`](../../../../docker/envs.example))**: Placeholder-only variable template copied locally to `docker/envs.local` (uses `PROJECT_ROOT=..` because Docker Compose v2 resolves relative `driver_opts.device` paths from `docker/`).
 
 ### 3.1 Mandatory Host Pre-Creation & Security Prerequisites
 
@@ -92,42 +96,47 @@ Before starting Docker Compose for the first time, you **must** pre-create all p
 Run the following commands from the repository root:
 
 ```bash
-# 1. Persistent volumes — Redis (redis:7.4.2-alpine -> UID:GID 999:1000)
+# 1. Persistent volumes — PostgreSQL (postgres:17.4-alpine -> UID:GID 70:70)
+mkdir -p volumes/postgres
+chmod 700 volumes/postgres
+sudo chown -R 70:70 volumes/postgres
+
+# 2. Persistent volumes — Redis (redis:7.4.2-alpine -> UID:GID 999:1000)
 mkdir -p volumes/redis/data/redis volumes/redis/backups
 chmod 700 volumes/redis volumes/redis/data volumes/redis/data/redis volumes/redis/backups
 chown -R 999:1000 volumes/redis
 
-# 2. Persistent volumes — Apache Kafka (apache/kafka:3.9.0 -> UID:GID 1000:1000)
+# 3. Persistent volumes — Apache Kafka (apache/kafka:3.9.0 -> UID:GID 1000:1000)
 mkdir -p volumes/kafka/data
 chmod 700 volumes/kafka volumes/kafka/data
 chown -R 1000:1000 volumes/kafka
 
-# 3. Persistent volumes — ArcadeDB (arcadedata/arcadedb:25.3.1 -> UID:GID 1000:1000)
+# 4. Persistent volumes — ArcadeDB (arcadedata/arcadedb:25.3.1 -> UID:GID 1000:1000)
 mkdir -p volumes/arcade-db/databases volumes/arcade-db/config volumes/arcade-db/backups
 chmod 700 volumes/arcade-db volumes/arcade-db/databases volumes/arcade-db/config volumes/arcade-db/backups
 chown -R 1000:1000 volumes/arcade-db
 
-# 4. Persistent volumes — RustFS (rustfs/rustfs:1.0.7 -> UID:GID 10001:10001)
+# 5. Persistent volumes — RustFS (rustfs/rustfs:1.0.7 -> UID:GID 10001:10001)
 mkdir -p volumes/rustfs/data
 chmod 700 volumes/rustfs volumes/rustfs/data
 sudo chown -R 10001:10001 volumes/rustfs
 
-# 5. Persistent volumes — OpenBao (quay.io/openbao/openbao:2.5.1 -> UID:GID 100:1000)
+# 6. Persistent volumes — OpenBao (quay.io/openbao/openbao:2.5.1 -> UID:GID 100:1000)
 mkdir -p volumes/openbao/data
 chmod 700 volumes/openbao volumes/openbao/data
 sudo chown -R 100:1000 volumes/openbao
 
-# 6. Local environment file (replace every [[REPLACE_WITH_...]] placeholder)
+# 7. Local environment file (replace every [[REPLACE_WITH_...]] placeholder)
 cp docker/envs.example docker/envs.local
 chmod 600 docker/envs.local
 
-# 7. Local Redis ACL file (replace every [[REPLACE_WITH_...]] placeholder to match docker/envs.local)
+# 8. Local Redis ACL file (replace every [[REPLACE_WITH_...]] placeholder to match docker/envs.local)
 mkdir -p docker/secrets && chmod 700 docker/secrets
 cp docker/redis/users.acl.example docker/secrets/redis-users.acl
 chmod 400 docker/secrets/redis-users.acl
 chown 999:1000 docker/secrets/redis-users.acl
 
-# 8. Local OpenBao 32-byte static seal key (UID:GID 100:1000)
+# 9. Local OpenBao 32-byte static seal key (UID:GID 100:1000)
 mkdir -p docker/secrets && chmod 700 docker/secrets
 openssl rand -out docker/secrets/unseal-key.txt 32
 chmod 400 docker/secrets/unseal-key.txt
@@ -141,6 +150,13 @@ python3 -c 'import uuid, base64; print(base64.urlsafe_b64encode(uuid.uuid4().byt
 ```
 
 ### 3.2 Service Specifications
+
+#### PostgreSQL (`sofia-postgres`)
+- **Files**: [`docker/postgres.yaml`](../../../../docker/postgres.yaml), [`docker/postgres/postgresql.conf`](../../../../docker/postgres/postgresql.conf), [`docker/postgres/pg_hba.conf`](../../../../docker/postgres/pg_hba.conf)
+- **Image & Topology**: `postgres:17.4-alpine` (`POSTGRES_TAG`) in declarative Single-Instance Persistent mode for the default `accounts` database (`POSTGRES_DB=accounts`), isolating `PGDATA=/var/lib/postgresql/data/pgdata` inside named volume `sofia-postgres-data` (`volumes/postgres:/var/lib/postgresql/data`) and initializing clusters with `POSTGRES_INITDB_ARGS="--auth-host=scram-sha-256 --auth-local=scram-sha-256 --data-checksums"`.
+- **Ports, Authentication & Configuration**: Exposed internally on `sofia-network` (`5432/tcp`) and bound strictly to host loopback (`127.0.0.1:${POSTGRES_HOST_PORT:-5434}:5432`). Read-only [`postgresql.conf`](../../../../docker/postgres/postgresql.conf) enforces `password_encryption = scram-sha-256`, `hba_file = '/etc/postgresql/pg_hba.conf'`, `unix_socket_directories = '/var/run/postgresql'`, `log_statement = 'ddl'` (`stderr` only, avoiding credential leaks in query logs), `ssl = off` exclusively for local `127.0.0.1` loopback development, and memory/WAL baselines (`shared_buffers = 128MB`, `effective_cache_size = 384MB`, `work_mem = 4MB`, `maintenance_work_mem = 64MB`, `wal_level = replica`). Read-only [`pg_hba.conf`](../../../../docker/postgres/pg_hba.conf) enforces 100% `scram-sha-256` across `local`, host loopback (`127.0.0.1/32`, `::1/128`), and private RFC1918 Docker bridge ranges (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) — zero `trust`, zero `md5`, and zero `0.0.0.0/0`. Never publish PostgreSQL on `0.0.0.0` without enabling `ssl = on` and switching `host` entries to `hostssl`.
+- **Hardening**: Non-root `user: "70:70"`, `read_only: true`, `no-new-privileges:true`, `cap_drop: [ALL]`, `tmpfs` mounts for `/tmp` (`uid=70,gid=70,mode=0750`) and `/var/run/postgresql` (`uid=70,gid=70,mode=2775`), `shm_size: "${POSTGRES_SHM_SIZE:-256mb}"`, read-only config mounts (`:ro`), and placeholder-only credentials supplied via gitignored `docker/envs.local` (`POSTGRES_USER`, `POSTGRES_PASSWORD`, plus role placeholders `POSTGRES_MIGRATION_USER=app_migration_accounts`, `POSTGRES_MIGRATION_PASSWORD`, `POSTGRES_APP_USER=platform_auth`, `POSTGRES_APP_PASSWORD`).
+- **Healthcheck & Resources**: `pg_isready -h 127.0.0.1 -p 5432 -U ${POSTGRES_USER} -d ${POSTGRES_DB:-accounts}`; container limits `1.00 CPU / 1G RAM`, reservations `0.25 CPU / 256M RAM`, `stop_grace_period: 60s`.
 
 #### Redis (`sofia-redis`)
 - **Files**: [`docker/redis.yaml`](../../../../docker/redis.yaml), [`docker/redis/redis.conf`](../../../../docker/redis/redis.conf), [`docker/redis/users.acl.example`](../../../../docker/redis/users.acl.example)
@@ -159,7 +175,7 @@ python3 -c 'import uuid, base64; print(base64.urlsafe_b64encode(uuid.uuid4().byt
 #### ArcadeDB (`sofia-arcade-db`)
 - **Files**: [`docker/arcade-db.yaml`](../../../../docker/arcade-db.yaml), [`docker/arcade-db/server-groups.json`](../../../../docker/arcade-db/server-groups.json)
 - **Image & Topology**: `arcadedata/arcadedb:25.3.1` (`ARCADEDB_TAG`) in declarative Single-Instance Persistent Multi-Model mode (`-Darcadedb.ha.enabled=false`). On first startup, the entrypoint copies the read-only seed `/etc/arcadedb-seed/server-groups.json` into `/home/arcadedb/config/server-groups.json` if not yet present (defining `admin` and bounded `reader` groups).
-- **Protocol Collision Avoidance**: Optional multi-protocol compatibility plugins (Bolt `:7687`, Postgres wire `:5432`, Gremlin `:8182`, Redis `:6379`, MongoDB `:27017`, gRPC `:50051`) remain disabled so ArcadeDB never conflicts with `sofia-redis` (`:6379`) or local PostgreSQL (`:5432` / `:5434`).
+- **Protocol Collision Avoidance**: Optional multi-protocol compatibility plugins (Bolt `:7687`, Postgres wire `:5432`, Gremlin `:8182`, Redis `:6379`, MongoDB `:27017`, gRPC `:50051`) remain disabled so ArcadeDB never conflicts with `sofia-redis` (`:6379`) or `sofia-postgres` (`:5432` / `:5434`).
 - **Hardening**: Non-root `user: "1000:1000"`, `read_only: true`, `no-new-privileges:true`, `cap_drop: [ALL]`, `tmpfs` for `/tmp` and `/home/arcadedb/log` (`mode=0750`), root password supplied via `ARCADEDB_ROOT_PASSWORD`, and loopback-only bindings for HTTP/Web Studio (`2480`) and Binary (`2424`).
 - **Healthcheck & Resources**: `curl -fsS http://127.0.0.1:2480/api/v1/ready`; JVM memory `-Xms512m -Xmx1g` (`ARCADEDB_JVM_MEMORY`), container limits `1.00 CPU / 2G RAM`, reservations `0.25 CPU / 512M RAM`, `stop_grace_period: 60s`.
 
@@ -211,6 +227,7 @@ Run all commands from the repository root using Docker Compose v2:
 docker compose \
   -f docker/network.yaml \
   -f docker/volume.yaml \
+  -f docker/postgres.yaml \
   -f docker/redis.yaml \
   -f docker/kafka.yaml \
   -f docker/arcade-db.yaml \
@@ -218,10 +235,11 @@ docker compose \
   -f docker/openbao.yaml \
   --env-file docker/envs.local config
 
-# Start the full local data stack (Redis + Kafka + ArcadeDB + RustFS + OpenBao)
+# Start the full local data stack (PostgreSQL + Redis + Kafka + ArcadeDB + RustFS + OpenBao)
 docker compose \
   -f docker/network.yaml \
   -f docker/volume.yaml \
+  -f docker/postgres.yaml \
   -f docker/redis.yaml \
   -f docker/kafka.yaml \
   -f docker/arcade-db.yaml \
@@ -233,6 +251,7 @@ docker compose \
 docker compose \
   -f docker/network.yaml \
   -f docker/volume.yaml \
+  -f docker/postgres.yaml \
   -f docker/redis.yaml \
   -f docker/kafka.yaml \
   -f docker/arcade-db.yaml \
@@ -241,29 +260,30 @@ docker compose \
   --env-file docker/envs.local down
 ```
 
-> **Selective Startup**: Because each service is isolated in its own file, you can start a single service by combining `docker/network.yaml` and `docker/volume.yaml` with only the desired service file (for example, `-f docker/rustfs.yaml` or `-f docker/openbao.yaml`).
+> **Selective Startup**: Because each service is isolated in its own file, you can start a single service by combining `docker/network.yaml` and `docker/volume.yaml` with only the desired service file (for example, `-f docker/postgres.yaml`, `-f docker/rustfs.yaml`, or `-f docker/openbao.yaml`).
 
 ### 3.4 Makefile Shortcuts ([`makefile`](../../../../makefile))
 
-For day-to-day workflows from the repository root, the root [`makefile`](../../../../makefile) wraps the multi-file Compose v2 stack with six dedicated targets:
+For day-to-day workflows from the repository root, the root [`makefile`](../../../../makefile) wraps the multi-file Compose v2 stack with six dedicated targets (legacy standalone PostgreSQL targets were retired after consolidating PostgreSQL into `docker/`):
 
 | Target | Behavior |
 | :--- | :--- |
-| `make infra-check` | Verifies that `docker/envs.local`, `docker/secrets/redis-users.acl`, `docker/secrets/unseal-key.txt`, and every persistent volume directory under `volumes/{redis/data/redis,redis/backups,kafka/data,arcade-db/{databases,config,backups},rustfs/data,openbao/data}` exist; aborts with exact `chmod 700`/`400` and non-root `chown` (`999:1000` Redis, `1000:1000` Kafka & ArcadeDB, `10001:10001` RustFS, `100:1000` OpenBao) commands if anything is missing. |
-| `make infra-config` | Runs read-only Compose v2 validation (`docker compose ... config >/dev/null`) across all five services, falling back to `docker/envs.example` when `docker/envs.local` is not yet present. |
-| `make infra-up` | Executes `infra-check`, starts Redis, Kafka, ArcadeDB, RustFS, and OpenBao (`up -d`), and prints container status (`ps`). |
+| `make infra-check` | Verifies that `docker/envs.local`, `docker/secrets/redis-users.acl`, `docker/secrets/unseal-key.txt`, and every persistent volume directory under `volumes/{postgres,redis/data/redis,redis/backups,kafka/data,arcade-db/{databases,config,backups},rustfs/data,openbao/data}` exist; aborts with exact `chmod 700`/`400` and non-root `chown` (`70:70` PostgreSQL, `999:1000` Redis, `1000:1000` Kafka & ArcadeDB, `10001:10001` RustFS, `100:1000` OpenBao) commands if anything is missing. |
+| `make infra-config` | Runs read-only Compose v2 validation (`docker compose ... config >/dev/null`) across all six services, falling back to `docker/envs.example` when `docker/envs.local` is not yet present. |
+| `make infra-up` | Executes `infra-check`, starts PostgreSQL, Redis, Kafka, ArcadeDB, RustFS, and OpenBao (`up -d`), and prints container status (`ps`). |
 | `make infra-down` | Stops and removes the stack containers (`down`) while preserving host-backed volumes under `volumes/`. |
-| `make infra-ps` | Displays the current status of the local Redis, Kafka, ArcadeDB, RustFS, and OpenBao containers (`ps`). |
+| `make infra-ps` | Displays the current status of the local PostgreSQL, Redis, Kafka, ArcadeDB, RustFS, and OpenBao containers (`ps`). |
 | `make infra-logs` | Streams live container logs (`logs -f --tail=100`). |
 
 ---
 
 ## 4. Local Port Matrix
 
-All local services are mapped to avoid host port collisions across the new `docker/` data stack and pre-existing Sofia local services:
+All local services are mapped to avoid host port collisions across the modular `docker/` data stack and companion Sofia local services:
 
 | Service | Source File | Host Bind | Host Port | Container Port | Scope / Protocol | Notes |
 | :--- | :--- | :---: | :---: | :---: | :--- | :--- |
+| `sofia-postgres` | [`docker/postgres.yaml`](../../../../docker/postgres.yaml) | `127.0.0.1` | `5434` | `5432` | Loopback / PostgreSQL (`scram-sha-256`) | Overridable via `POSTGRES_HOST_PORT`; default database `accounts`; `pg_isready` |
 | `sofia-redis` | [`docker/redis.yaml`](../../../../docker/redis.yaml) | `127.0.0.1` | `6379` | `6379` | Loopback / RESP | Overridable via `REDIS_HOST_PORT`; ACL required |
 | `sofia-kafka` | [`docker/kafka.yaml`](../../../../docker/kafka.yaml) | Internal | — | `9092` | `sofia-network` / Kafka `INTERNAL` | Container-to-container broker (`sofia-kafka:9092`) |
 | `sofia-kafka` | [`docker/kafka.yaml`](../../../../docker/kafka.yaml) | Internal | — | `9093` | Internal / KRaft `CONTROLLER` | Quorum port strictly internal (never published) |
@@ -274,7 +294,6 @@ All local services are mapped to avoid host port collisions across the new `dock
 | `sofia-rustfs` | [`docker/rustfs.yaml`](../../../../docker/rustfs.yaml) | `127.0.0.1` | `9001` | `9001` | Loopback / Web Console | Overridable via `RUSTFS_CONSOLE_HOST_PORT`; never expose at edge |
 | `sofia-openbao` | [`docker/openbao.yaml`](../../../../docker/openbao.yaml) | `127.0.0.1` | `8200` | `8200` | Loopback / HTTP API & UI | Overridable via `OPENBAO_HOST_PORT`; dev loopback only (`tls_disable = true`) |
 | `sofia-openbao` | [`docker/openbao.yaml`](../../../../docker/openbao.yaml) | Internal | — | `8201` | Internal / Raft Cluster | Strictly internal (never published to host) |
-| `postgres_node_auth_a` | [`Code/Infra/auth/docker-compose.yml`](../../../../Code/Infra/auth/docker-compose.yml) | Host | `5434` | `5432` | Local / PostgreSQL | Pre-existing Auth service database (`accounts`) |
 | `sofia` (API / K8s) | [`kubernetes/service.yaml`](../../../../kubernetes/service.yaml) | Cluster | `80` (Service) | `8000` | `ClusterIP` / HTTP | Health & readiness probes at `/api/v1/health` |
 | `sofia-app-docs` | [`Documentation/docker-compose.yml`](../../../../Documentation/docker-compose.yml) | Host | `8030` | `8000` | Local / MkDocs Material | Local documentation server |
 
@@ -282,7 +301,7 @@ All local services are mapped to avoid host port collisions across the new `dock
 
 ## 5. Kubernetes Minimal Baseline (`kubernetes/`)
 
-The [`kubernetes/`](../../../../kubernetes/) directory provides a hardened, **one-resource-per-file** Kustomize baseline (8 files) for the stateless `sofia` application workload. Stateful data and secrets services (Redis, Kafka, ArcadeDB, RustFS, OpenBao) are intentionally omitted from Kubernetes at this stage and remain in the local Docker stack.
+The [`kubernetes/`](../../../../kubernetes/) directory provides a hardened, **one-resource-per-file** Kustomize baseline (8 files) for the stateless `sofia` application workload. Stateful data and secrets services (PostgreSQL, Redis, Kafka, ArcadeDB, RustFS, OpenBao) are intentionally omitted from Kubernetes at this stage and remain in the local Docker stack.
 
 ### 5.1 Manifest Inventory
 
@@ -343,7 +362,7 @@ terragrunt plan
 
 ## 7. Configured `.gitignore` Security Exclusions
 
-All 18 local infrastructure security exclusions are **configured and active** in the root [`.gitignore`](../../../../.gitignore) so persistent data, runtime credentials, Kafka keystores, RustFS credentials, OpenBao seal keys/tokens, and Terraform/Terragrunt state are never tracked by Git:
+All 20 local infrastructure security exclusions are **configured and active** in the root [`.gitignore`](../../../../.gitignore) so persistent data, runtime credentials, PostgreSQL dumps/backups, Kafka keystores, RustFS credentials, OpenBao seal keys/tokens, and Terraform/Terragrunt state are never tracked by Git:
 
 ```gitignore
 # Local persistent volumes and Docker runtime secrets
@@ -351,6 +370,10 @@ volumes/
 docker/envs.local
 docker/secrets/
 appendonlydir/
+
+# PostgreSQL local dumps and backups
+*.sql.gz
+*.dump
 
 # Kafka local credentials and keystores
 *.jks
@@ -381,10 +404,13 @@ terraform/.state/
 - [`makefile`](../../../../makefile)
 - [`.gitignore`](../../../../.gitignore)
 
-### Docker (`docker/` — 15 files)
+### Docker (`docker/` — 18 files)
 - [`docker/network.yaml`](../../../../docker/network.yaml)
 - [`docker/volume.yaml`](../../../../docker/volume.yaml)
 - [`docker/envs.example`](../../../../docker/envs.example)
+- [`docker/postgres.yaml`](../../../../docker/postgres.yaml)
+- [`docker/postgres/postgresql.conf`](../../../../docker/postgres/postgresql.conf)
+- [`docker/postgres/pg_hba.conf`](../../../../docker/postgres/pg_hba.conf)
 - [`docker/redis.yaml`](../../../../docker/redis.yaml)
 - [`docker/redis/redis.conf`](../../../../docker/redis/redis.conf)
 - [`docker/redis/users.acl.example`](../../../../docker/redis/users.acl.example)

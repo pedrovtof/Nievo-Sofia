@@ -1,0 +1,90 @@
+# Declarative Single-Instance Persistent PostgreSQL service for local development.
+#
+# Read-only configuration validation (Compose v2):
+#   docker compose \
+#     -f docker/network.yaml \
+#     -f docker/volume.yaml \
+#     -f docker/postgres.yaml \
+#     --env-file docker/envs.local config
+#
+# Host pre-creation alert (run BEFORE first startup; UID:GID 70:70 for postgres:17.4-alpine):
+#   mkdir -p /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/postgres
+#   chmod 700 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/postgres
+#   chown -R 70:70 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/postgres
+#
+# Port and authentication policy:
+#   - 5432/tcp: Exposed internally on sofia-network and bound strictly to host loopback
+#     (127.0.0.1:${POSTGRES_HOST_PORT:-5434}:5432) for local development.
+#   - Enforces scram-sha-256 authentication and --data-checksums with PGDATA isolated in
+#     /var/lib/postgresql/data/pgdata inside the persistent volume mount.
+#   - Never publish PostgreSQL on 0.0.0.0 without TLS (ssl = on) and hostssl HBA rules.
+
+name: sofia
+
+services:
+  sofia-postgres:
+    container_name: sofia-postgres
+    image: "postgres:${POSTGRES_TAG:-17.4-alpine}"
+    user: "70:70"
+    command:
+      - "postgres"
+      - "-c"
+      - "config_file=/etc/postgresql/postgresql.conf"
+    restart: unless-stopped
+    stop_grace_period: 60s
+    shm_size: "${POSTGRES_SHM_SIZE:-256mb}"
+    read_only: true
+    security_opt:
+      - "no-new-privileges:true"
+    cap_drop:
+      - "ALL"
+    tmpfs:
+      - "/tmp:uid=70,gid=70,mode=0750"
+      - "/var/run/postgresql:uid=70,gid=70,mode=2775"
+    env_file:
+      - path: ./envs.local
+        required: false
+    environment:
+      PGDATA: "/var/lib/postgresql/data/pgdata"
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --auth-local=scram-sha-256 --data-checksums"
+      POSTGRES_DB: "${POSTGRES_DB:-accounts}"
+      POSTGRES_USER: "${POSTGRES_USER}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}"
+    expose:
+      - "5432"
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5434}:5432"
+    volumes:
+      - "sofia-postgres-data:/var/lib/postgresql/data"
+      - "./postgres/postgresql.conf:/etc/postgresql/postgresql.conf:ro"
+      - "./postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro"
+    networks:
+      - sofia-network
+    healthcheck:
+      test:
+        - "CMD"
+        - "pg_isready"
+        - "-h"
+        - "127.0.0.1"
+        - "-p"
+        - "5432"
+        - "-U"
+        - "${POSTGRES_USER}"
+        - "-d"
+        - "${POSTGRES_DB:-accounts}"
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.00"
+          memory: 1G
+        reservations:
+          cpus: "0.25"
+          memory: 256M
+    labels:
+      app.name: "sofia"
+      app.component: "postgres"
+      managed-by: "docker-compose"

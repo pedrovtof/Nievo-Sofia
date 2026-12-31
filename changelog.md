@@ -24,6 +24,16 @@ YYYY-MM-DD - [TYPE] - [GENERAL-DESCRIPTION]
 
 ### Changelog
 
+2026-12-31 - [REFACTOR] - Migração e padronização do PostgreSQL local (sofia-postgres) para a stack modular Docker Compose v2
+
+Detalhes:
+
+- Criação dos manifestos declarativos de PostgreSQL em docker/postgres.yaml (serviço sofia-postgres em postgres:17.4-alpine não-root 70:70, read_only, cap_drop ALL, PGDATA=/var/lib/postgresql/data/pgdata, --data-checksums, healthcheck pg_isready e exposição loopback 127.0.0.1:5434:5432), docker/postgres/postgresql.conf e docker/postgres/pg_hba.conf (autenticação scram-sha-256) e remoção dos arquivos legados em Code/Infra/auth/ (docker-compose.yml, env-example.md, postgres/postgresql.conf e postgres/pg_hba.conf) - Pedro Victor - 2026-12-31 - #21 - PENDING
+- Atualização de docker/volume.yaml (volume sofia-postgres-data em volumes/postgres), docker/network.yaml, docker/envs.example (variáveis POSTGRES_* com placeholders e PROJECT_ROOT=..), Code/Back-end/Auth/env-example.txt (connection strings placeholder apontando para 127.0.0.1:5434/accounts), makefile (inclusão de docker/postgres.yaml nos targets infra-*, guarda volumes/postgres 70:70 no infra-check e remoção dos targets legados auth-infra-*) e .gitignore (exclusões *.sql.gz e *.dump) - Pedro Victor - 2026-12-31 - #21 - PENDING
+- Sincronização da documentação técnica e READMEs em Documentation/config/docs/infrastructure/local-infrastructure.md, Documentation/config/docs/database/tables.md, README.md e Code/Back-end/Auth/README.md refletindo sofia-postgres e o fluxo make infra-up - Pedro Victor - 2026-12-31 - #21 - PENDING
+
+---
+
 2026-12-31 - [NEW] - Adição dos serviços RustFS e OpenBao à stack Docker local e sincronização da documentação de infraestrutura
 
 Detalhes:

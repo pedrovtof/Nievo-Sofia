@@ -720,6 +720,10 @@ docker/envs.local
 docker/secrets/
 appendonlydir/
 
+# PostgreSQL local dumps and backups
+*.sql.gz
+*.dump
+
 # Kafka local credentials and keystores
 *.jks
 *.p12
