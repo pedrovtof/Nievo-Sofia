@@ -713,3 +713,34 @@ mcp_secrets.env
 .agents/plugins/nievo/mcp_config.json
 .mcp.json
 .cursor/mcp.json
+
+# Local persistent volumes and Docker runtime secrets
+volumes/
+docker/envs.local
+docker/secrets/
+appendonlydir/
+
+# PostgreSQL local dumps and backups
+*.sql.gz
+*.dump
+
+# Kafka local credentials and keystores
+*.jks
+*.p12
+*kafka-jaas*
+*kafka-credentials*
+
+# RustFS and OpenBao local credentials, seal keys, and tokens
+*rustfs-credentials*
+*unseal*
+*root-token*
+.bao-token
+
+# Terraform and Terragrunt local state, caches, and variable overrides
+*.tfstate
+*.tfstate.*
+.terraform/
+.terragrunt-cache/
+terraform/.state/
+*.tfvars
+

@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: sofia
+  labels:
+    app.kubernetes.io/name: sofia
+    app.kubernetes.io/managed-by: kustomize

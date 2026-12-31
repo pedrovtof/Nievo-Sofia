@@ -1,0 +1,78 @@
+# Declarative Single-Instance Persistent Redis service for local development.
+#
+# Read-only configuration validation (Compose v2):
+#   docker compose \
+#     -f docker/network.yaml \
+#     -f docker/volume.yaml \
+#     -f docker/redis.yaml \
+#     --env-file docker/envs.local config
+#
+# Host pre-creation alert (run BEFORE first startup; UID:GID 999:1000 for redis:*-alpine):
+#   mkdir -p /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/redis/data/redis \
+#            /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/redis/backups
+#   chmod 700 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/redis \
+#             /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/redis/data \
+#             /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/redis/data/redis \
+#             /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/redis/backups
+#   chown -R 999:1000 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/redis
+#
+# ACL file preparation (keep docker/secrets/ gitignored):
+#   mkdir -p docker/secrets && chmod 700 docker/secrets
+#   cp docker/redis/users.acl.example docker/secrets/redis-users.acl
+#   chmod 400 docker/secrets/redis-users.acl
+#   chown 999:1000 docker/secrets/redis-users.acl
+
+name: sofia
+
+services:
+  sofia-redis:
+    container_name: sofia-redis
+    image: "redis:${REDIS_TAG:-7.4.2-alpine}"
+    user: "999:1000"
+    command:
+      - "redis-server"
+      - "/usr/local/etc/redis/redis.conf"
+    restart: unless-stopped
+    stop_grace_period: 60s
+    read_only: true
+    security_opt:
+      - "no-new-privileges:true"
+    cap_drop:
+      - "ALL"
+    tmpfs:
+      - "/tmp:uid=999,gid=1000,mode=0750"
+      - "/run:uid=999,gid=1000,mode=0750"
+    env_file:
+      - path: ./envs.local
+        required: false
+    environment:
+      REDISCLI_AUTH: "${REDIS_APP_PASSWORD}"
+      REDIS_HEALTHCHECK_USER: "${REDIS_APP_USER}"
+    ports:
+      - "127.0.0.1:${REDIS_HOST_PORT:-6379}:6379"
+    volumes:
+      - "sofia-redis-data:/data"
+      - "./redis/redis.conf:/usr/local/etc/redis/redis.conf:ro"
+      - "./secrets/redis-users.acl:/usr/local/etc/redis/users.acl:ro"
+    networks:
+      - sofia-network
+    healthcheck:
+      test:
+        - "CMD-SHELL"
+        - "redis-cli --user \"$${REDIS_HEALTHCHECK_USER}\" -h 127.0.0.1 -p 6379 ping | grep -qx PONG"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 512M
+        reservations:
+          cpus: "0.10"
+          memory: 128M
+    labels:
+      app.name: "sofia"
+      app.component: "redis"
+      managed-by: "docker-compose"

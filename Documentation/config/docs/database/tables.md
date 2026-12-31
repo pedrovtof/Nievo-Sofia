@@ -164,14 +164,15 @@ TableGroup member_domain {
 - **Migration Role (`role_migration` / `app_migration_accounts`)**: Dedicated migration role with schema creation and DDL administration rights.
 - **Application User (`platform_auth`)**: Dedicated least-privilege runtime user with `SELECT`, `INSERT`, `UPDATE` grants on domain tables, default sequence privileges in `member` and `signup` schemas, and explicit sequence grants on `signup.country_id_seq`, `signup.terms_id_seq`, and `signup.user_agreements_id_seq`.
 
-### 3.4 Local Docker Infrastructure (`postgres_auth_a`)
-- The local PostgreSQL service defined in [`Code/Infra/auth/docker-compose.yml`](../../../../Code/Infra/auth/docker-compose.yml) (`container_name: postgres_node_auth_a`) exposes host port **`5434`** mapped to internal container port `${POSTGRES_DEFAULT_PORT}` (default `5432` per [`env-example.md`](../../../../Code/Infra/auth/env-example.md)):
-  - Port mapping: `"5434:${POSTGRES_DEFAULT_PORT}"`
-  - Local host clients (Alembic migrations, FastAPI running outside Docker, and SQL tools) should connect to `127.0.0.1:5434` (database `accounts`).
+### 3.4 Local Docker Infrastructure (`sofia-postgres`)
+- The local PostgreSQL service is managed by the modular Compose v2 stack in [`docker/postgres.yaml`](../../../../docker/postgres.yaml) (`container_name: sofia-postgres`, image `postgres:17.4-alpine`, non-root `70:70`, `read_only: true`, default database `accounts`) with read-only server configs ([`docker/postgres/postgresql.conf`](../../../../docker/postgres/postgresql.conf) and [`docker/postgres/pg_hba.conf`](../../../../docker/postgres/pg_hba.conf) enforcing 100% `scram-sha-256`), host-backed persistent volume `sofia-postgres-data` (`volumes/postgres`, `PGDATA=/var/lib/postgresql/data/pgdata`) declared in [`docker/volume.yaml`](../../../../docker/volume.yaml), and variable placeholders in [`docker/envs.example`](../../../../docker/envs.example):
+  - Loopback port mapping: `"127.0.0.1:${POSTGRES_HOST_PORT:-5434}:5432"`
+  - Local host clients (Alembic migrations, FastAPI running outside Docker, and SQL tools) connect to `127.0.0.1:5434` (database `accounts`) using the connection string template in [`Code/Back-end/Auth/env-example.txt`](../../../../Code/Back-end/Auth/env-example.txt).
+  - Start the local stack from the repository root with `make infra-up` (see [Local Infrastructure Stack](../infrastructure/local-infrastructure.md) for `volumes/postgres` `chmod 700` / `chown -R 70:70` prerequisites).
 
 ---
 
-## 4. Related Migration Files
+## 4. Related Migration & Infrastructure Files
 - [`1e54206ef92a_create_schema_signup.py`](../../../../Code/Back-end/Auth/alembic/versions/1e54206ef92a_create_schema_signup.py)
 - [`22e629197d2b_create_schema_member.py`](../../../../Code/Back-end/Auth/alembic/versions/22e629197d2b_create_schema_member.py)
 - [`dab5b850a8db_create_tables_for_schema_member.py`](../../../../Code/Back-end/Auth/alembic/versions/dab5b850a8db_create_tables_for_schema_member.py)
@@ -179,5 +180,9 @@ TableGroup member_domain {
 - [`bb147f4b4e5c_create_index_and_references_in_members.py`](../../../../Code/Back-end/Auth/alembic/versions/bb147f4b4e5c_create_index_and_references_in_members.py)
 - [`7312727d435c_create_index_and_references_in_signup.py`](../../../../Code/Back-end/Auth/alembic/versions/7312727d435c_create_index_and_references_in_signup.py)
 - [`a1ec85b0f442_set_grant_for_auth_user_in_accounts.py`](../../../../Code/Back-end/Auth/alembic/versions/a1ec85b0f442_set_grant_for_auth_user_in_accounts.py)
-- [`docker-compose.yml`](../../../../Code/Infra/auth/docker-compose.yml)
+- [`docker/postgres.yaml`](../../../../docker/postgres.yaml)
+- [`docker/postgres/postgresql.conf`](../../../../docker/postgres/postgresql.conf)
+- [`docker/postgres/pg_hba.conf`](../../../../docker/postgres/pg_hba.conf)
+- [`docker/volume.yaml`](../../../../docker/volume.yaml)
+- [`docker/envs.example`](../../../../docker/envs.example)
 - [`schema.dbml`](./schema.dbml)

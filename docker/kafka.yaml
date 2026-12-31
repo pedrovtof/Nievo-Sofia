@@ -1,0 +1,83 @@
+# Declarative Apache Kafka KRaft Single-Node Combined service for local development.
+#
+# Read-only configuration validation (Compose v2):
+#   docker compose \
+#     -f docker/network.yaml \
+#     -f docker/volume.yaml \
+#     -f docker/kafka.yaml \
+#     --env-file docker/envs.local config
+#
+# Host pre-creation alert (run BEFORE first startup; UID:GID 1000:1000 for apache/kafka):
+#   mkdir -p /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/kafka/data
+#   chmod 700 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/kafka \
+#             /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/kafka/data
+#   chown -R 1000:1000 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/kafka
+#
+# Port policy:
+#   - 9092/tcp: INTERNAL listener exposed strictly on sofia-network.
+#   - 9093/tcp: KRaft CONTROLLER listener kept strictly internal (never published to host).
+#   - 9094/tcp: EXTERNAL listener bound strictly to host loopback (127.0.0.1).
+
+name: sofia
+
+services:
+  sofia-kafka:
+    container_name: sofia-kafka
+    hostname: sofia-kafka
+    image: "apache/kafka:${KAFKA_TAG:-3.9.0}"
+    user: "1000:1000"
+    command:
+      - "/bin/sh"
+      - "-c"
+      - |
+        if [ -f /mnt/shared/config/tools-log4j.properties ]; then
+          cp /mnt/shared/config/tools-log4j.properties /opt/kafka/config/tools-log4j.properties
+        fi
+        exec /etc/kafka/docker/run
+    restart: unless-stopped
+    stop_grace_period: 60s
+    read_only: true
+    security_opt:
+      - "no-new-privileges:true"
+    cap_drop:
+      - "ALL"
+    tmpfs:
+      - "/tmp:uid=1000,gid=1000"
+      - "/opt/kafka/config:uid=1000,gid=1000"
+      - "/opt/kafka/logs:uid=1000,gid=1000"
+    env_file:
+      - path: ./envs.local
+        required: false
+    environment:
+      CLUSTER_ID: "${KAFKA_CLUSTER_ID}"
+      KAFKA_HEAP_OPTS: "-Xms${KAFKA_HEAP_SIZE:-512m} -Xmx${KAFKA_HEAP_SIZE:-512m}"
+    expose:
+      - "9092"
+    ports:
+      - "127.0.0.1:${KAFKA_EXTERNAL_HOST_PORT:-9094}:9094"
+    volumes:
+      - "sofia-kafka-data:/var/lib/kafka/data"
+      - "./kafka/server.properties:/mnt/shared/config/server.properties:ro"
+      - "./kafka/tools-log4j.properties:/mnt/shared/config/tools-log4j.properties:ro"
+    networks:
+      - sofia-network
+    healthcheck:
+      test:
+        - "CMD-SHELL"
+        - "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server 127.0.0.1:9092 >/dev/null 2>&1"
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 45s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.00"
+          memory: 1536M
+        reservations:
+          cpus: "0.25"
+          memory: 512M
+    labels:
+      app.name: "sofia"
+      app.component: "kafka"
+      managed-by: "docker-compose"

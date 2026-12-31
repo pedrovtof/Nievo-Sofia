@@ -24,6 +24,108 @@ YYYY-MM-DD - [TYPE] - [GENERAL-DESCRIPTION]
 
 ### Changelog
 
+2026-12-31 - [FIX] - Definição explícita de user "1001:1001" e tmpfs restrito no ArcadeDB para conformidade de hardening no CI
+
+Detalhes:
+
+- Adição explícita de user: "1001:1001" no serviço sofia-arcade-db em docker/arcade-db.yaml (alinhado ao usuário não-root nativo arcadedb UID:GID 1001:1001, atendendo à auditoria de hardening do workflow .github/workflows/test-docker-infra.yml sem enfraquecer o CI), restrição das montagens tmpfs /tmp e /home/arcadedb/log de mode=1777 para uid=1001,gid=1001,mode=0750 e atualização do comentário Runtime user - Pedro Victor - 2026-12-31 - #21 - PENDING
+- Sincronização da documentação em Documentation/config/docs/infrastructure/local-infrastructure.md e README.md refletindo user: "1001:1001" explícito e tmpfs uid=1001,gid=1001,mode=0750 no ArcadeDB - Pedro Victor - 2026-12-31 - #21 - PENDING
+
+---
+
+2026-12-31 - [CHG] - Remoção de arquivos legados de infraestrutura/Auth e separação dos marcadores de Front-end (mobile e web)
+
+Detalhes:
+
+- Remoção dos arquivos legados Code/Back-end/Auth/env-example.md, Code/Infra/index.md e Code/Front-end/index.md e criação dos marcadores de diretório Code/Front-end/mobile/index.md e Code/Front-end/web/index.md - Pedro Victor - 2026-12-31 - #21 - PENDING
+
+---
+
+2026-12-31 - [FIX] - Correção de Permission denied na inicialização do ArcadeDB (server.sh e /home/arcadedb/config)
+
+Detalhes:
+
+- Remoção do override user: "1000:1000" em docker/arcade-db.yaml para usar o usuário não-root arcadedb nativo da imagem (UID:GID 1001:1001, e cujo /home/arcadedb não é acessível por outros usuários), ajuste dos tmpfs /tmp e /home/arcadedb/log para mode=1777 e atualização dos alertas de chown para 1001:1001 em docker/arcade-db.yaml, docker/volume.yaml, docker/envs.example, makefile, README.md e Documentation/config/docs/infrastructure/local-infrastructure.md - Pedro Victor - 2026-12-31 - #21 - PENDING
+
+---
+
+2026-12-31 - [FIX] - Correção do bind do listener KRaft CONTROLLER do Apache Kafka 3.9.0 (KAFKA-18281) para hostname roteável sofia-kafka
+
+Detalhes:
+
+- Atualização de docker/kafka.yaml (adição de hostname: sofia-kafka) e docker/kafka/server.properties (CONTROLLER://sofia-kafka:9093 em vez de 0.0.0.0:9093) para atender à validação de endereço roteável de effectiveAdvertisedControllerListeners no Apache Kafka 3.9.0 (KAFKA-18281) mantendo o listener estritamente interno na rede sofia-network - Pedro Victor - 2026-12-31 - #21 - PENDING
+- Sincronização da documentação em Documentation/config/docs/infrastructure/local-infrastructure.md e do README.md com o listener CONTROLLER://sofia-kafka:9093 - Pedro Victor - 2026-12-31 - #21 - PENDING
+
+---
+
+2026-12-31 - [FIX] - Correção do bootstrap de logging CLI (tools-log4j.properties) do Apache Kafka e validação prévia do KAFKA_CLUSTER_ID KRaft
+
+Detalhes:
+
+- Criação de docker/kafka/tools-log4j.properties e atualização de docker/kafka.yaml para copiar o arquivo montado :ro para /opt/kafka/config/tools-log4j.properties (em tmpfs sob read_only: true) antes de executar /etc/kafka/docker/run, corrigindo FileNotFoundException em kafka-storage.sh e kafka-broker-api-versions.sh - Pedro Victor - 2026-12-31 - #21 - PENDING
+- Atualização de docker/envs.example e do target infra-check no makefile para validar KAFKA_CLUSTER_ID como UUID Base64 URL-safe de 22 caracteres (16 bytes) exigido pelo modo KRaft, além de sincronização de Documentation/config/docs/infrastructure/local-infrastructure.md e README.md - Pedro Victor - 2026-12-31 - #21 - PENDING
+
+---
+
+2026-12-31 - [CHG] - Limpeza automática dos dados de volumes locais no target make infra-down preservando a estrutura de pastas
+
+Detalhes:
+
+- Atualização do target infra-down no makefile (com LOCAL_INFRA_VOLUME_DATA_DIRS e fallback sudo para diretórios 0700 de UIDs não-root) para remover os dados e artefatos de runtime antigos em volumes/ mantendo intacta toda a estrutura de diretórios pré-criada e suas permissões - Pedro Victor - 2026-12-31 - #21 - PENDING
+- Sincronização da documentação em Documentation/config/docs/infrastructure/local-infrastructure.md e do README.md com o novo comportamento do make infra-down - Pedro Victor - 2026-12-31 - #21 - PENDING
+
+---
+
+2026-12-31 - [BUILD] - Adição de pipelines CI/CD no GitHub Actions para infraestrutura Docker e testes Python Auth
+
+Detalhes:
+
+- Criação do workflow .github/workflows/test-docker-infra.yml (Test Docker Infrastructure com gatilhos pull_request/push em develop/staging/main e workflow_dispatch, contents: read, concurrency cancel-in-progress, timeout-minutes: 10, zero secrets) validando YAML/JSON, docker compose --env-file docker/envs.example config completo/isolado e Documentation/docker-compose.yml, auditoria de hardening Docker/PostgreSQL/Redis/OpenBao/envs.example, guarda git ls-files contra arquivos sensíveis e validação de TABs no makefile - Pedro Victor - 2026-12-31 - #21 - PENDING
+- Criação do workflow .github/workflows/test-python-auth.yml (Test Python Auth com gatilhos pull_request/push em develop/staging/main e workflow_dispatch, contents: read, concurrency cancel-in-progress, timeout-minutes: 10, zero secrets) executando Python 3.14 com actions/setup-python@v6 e cache pip, checagem estática py_compile em src/**/*.py e locust/v1/signup/locustfile.py e execução isolada de pytest -v com mocks e unset PGSQL_DATABASE_PLATFORM_AUTH_ACCOUNTS_CONNECTION_STRING - Pedro Victor - 2026-12-31 - #21 - PENDING
+- Criação da documentação técnica em Documentation/config/docs/infrastructure/ci-cd.md e sincronização de Documentation/config/mkdocs.yml, Documentation/config/docs/infrastructure/local-infrastructure.md, README.md e Code/Back-end/Auth/README.md - Pedro Victor - 2026-12-31 - #21 - PENDING
+
+---
+
+2026-12-31 - [REFACTOR] - Migração e padronização do PostgreSQL local (sofia-postgres) para a stack modular Docker Compose v2
+
+Detalhes:
+
+- Criação dos manifestos declarativos de PostgreSQL em docker/postgres.yaml (serviço sofia-postgres em postgres:17.4-alpine não-root 70:70, read_only, cap_drop ALL, PGDATA=/var/lib/postgresql/data/pgdata, --data-checksums, healthcheck pg_isready e exposição loopback 127.0.0.1:5434:5432), docker/postgres/postgresql.conf e docker/postgres/pg_hba.conf (autenticação scram-sha-256) e remoção dos arquivos legados em Code/Infra/auth/ (docker-compose.yml, env-example.md, postgres/postgresql.conf e postgres/pg_hba.conf) - Pedro Victor - 2026-12-31 - #21 - PENDING
+- Atualização de docker/volume.yaml (volume sofia-postgres-data em volumes/postgres), docker/network.yaml, docker/envs.example (variáveis POSTGRES_* com placeholders e PROJECT_ROOT=..), Code/Back-end/Auth/env-example.txt (connection strings placeholder apontando para 127.0.0.1:5434/accounts), makefile (inclusão de docker/postgres.yaml nos targets infra-*, guarda volumes/postgres 70:70 no infra-check e remoção dos targets legados auth-infra-*) e .gitignore (exclusões *.sql.gz e *.dump) - Pedro Victor - 2026-12-31 - #21 - PENDING
+- Sincronização da documentação técnica e READMEs em Documentation/config/docs/infrastructure/local-infrastructure.md, Documentation/config/docs/database/tables.md, README.md e Code/Back-end/Auth/README.md refletindo sofia-postgres e o fluxo make infra-up - Pedro Victor - 2026-12-31 - #21 - PENDING
+
+---
+
+2026-12-31 - [NEW] - Adição dos serviços RustFS e OpenBao à stack Docker local e sincronização da documentação de infraestrutura
+
+Detalhes:
+
+- Criação dos manifestos Docker declarativos para RustFS (docker/rustfs.yaml em rustfs/rustfs:1.0.7 SNSD não-root 10001:10001 com API S3 em 127.0.0.1:9000 e Console em 127.0.0.1:9001, read_only e healthcheck /health) e OpenBao (docker/openbao.yaml em quay.io/openbao/openbao:2.5.1 Integrated Raft não-root 100:1000 em 127.0.0.1:8200, docker/openbao/config.hcl com seal static, auditoria stdout HMAC e bootstrap declarativo initialize de KV-v2, policies app-read.hcl/local-admin.hcl e auth userpass) - Pedro Victor - 2026-12-31 - #21 - PENDING
+- Atualização de docker/volume.yaml, docker/network.yaml, docker/envs.example, makefile (guarda infra-check para unseal-key.txt e volumes 0700 não-root de RustFS/OpenBao e targets infra-*) e .gitignore (exclusões de credenciais RustFS e chaves/tokens OpenBao) - Pedro Victor - 2026-12-31 - #21 - PENDING
+- Sincronização da documentação técnica em Documentation/config/docs/infrastructure/local-infrastructure.md (arquitetura Mermaid, decision flow do OpenBao, matriz de portas e pré-requisitos) e atualização do README.md - Pedro Victor - 2026-12-31 - #21 - PENDING
+
+---
+
+2026-12-30 - [CHG] - Adição de regras de segurança no .gitignore e targets make infra-* no makefile para a stack Docker local
+
+Detalhes:
+
+- Adição de 14 exclusões de segurança no .gitignore cobrindo volumes/, docker/envs.local, docker/secrets/, appendonlydir/, keystores/credenciais Kafka e arquivos de state/cache/vars do Terraform/Terragrunt - Pedro Victor - 2026-12-30 - #21 - PENDING
+- Adição dos 6 targets make infra-check, infra-config, infra-up, infra-down, infra-ps e infra-logs no makefile com guarda pré-execução de permissões (chmod 700 e chown não-root) para subir e gerenciar o Docker Compose local - Pedro Victor - 2026-12-30 - #21 - PENDING
+- Sincronização da documentação em Documentation/config/docs/infrastructure/local-infrastructure.md e do README.md com os novos targets make infra-* e o status atualizado das regras do .gitignore - Pedro Victor - 2026-12-30 - #21 - PENDING
+
+---
+
+2026-12-30 - [NEW] - Estruturação da infraestrutura local com Docker (Redis, Kafka, ArcadeDB), Kubernetes e Terraform
+
+Detalhes:
+
+- Criação dos manifestos Docker modulares em docker/ (network.yaml com sofia-network, volume.yaml com volumes persistentes sob volumes/, envs.example, redis.yaml + redis.conf e users.acl.example em redis:7.4.2-alpine, kafka.yaml + server.properties em apache/kafka:3.9.0 KRaft single-node e arcade-db.yaml + server-groups.json em arcadedata/arcadedb:25.3.1) - Pedro Victor - 2026-12-30 - #21 - PENDING
+- Criação da base mínima Kustomize em kubernetes/ (namespace, serviceaccount, configmap, secret, deployment, service, networkpolicy e kustomization) e da base Terragrunt/Terraform local-only em terraform/ (terragrunt.hcl, environment/dev e módulo kubernetes sem recursos cloud) - Pedro Victor - 2026-12-30 - #21 - PENDING
+- Criação da documentação técnica em Documentation/config/docs/infrastructure/local-infrastructure.md com registro na navegação do Documentation/config/mkdocs.yml e atualização do README.md - Pedro Victor - 2026-12-30 - #21 - PENDING
+
+---
+
 2026-12-30 - [BUILD] - Atualização do submódulo Nievo-AI, diretrizes multi-IA e novas skills e agents
 
 Detalhes:

@@ -1,0 +1,86 @@
+# Declarative Single-Node / Single-Pool (SNSD) RustFS S3-compatible object storage
+# service for local development.
+#
+# Read-only configuration validation (Compose v2):
+#   docker compose \
+#     -f docker/network.yaml \
+#     -f docker/volume.yaml \
+#     -f docker/rustfs.yaml \
+#     --env-file docker/envs.local config
+#
+# Host pre-creation alert (run BEFORE first startup; UID:GID 10001:10001 for rustfs):
+#   mkdir -p /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/rustfs/data
+#   chmod 700 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/rustfs \
+#             /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/rustfs/data
+#   chown -R 10001:10001 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/rustfs
+#
+# Port and access policy:
+#   - 9000/tcp: S3 API bound strictly to host loopback (127.0.0.1).
+#   - 9001/tcp: Web Console bound strictly to host loopback (127.0.0.1); never expose
+#     at the network edge or on public reverse proxies.
+#   - Buckets remain private and authenticated by default; credentials must be set
+#     in gitignored docker/envs.local without default fallback values.
+
+name: sofia
+
+services:
+  sofia-rustfs:
+    container_name: sofia-rustfs
+    image: "rustfs/rustfs:${RUSTFS_TAG:-1.0.7}"
+    user: "10001:10001"
+    restart: unless-stopped
+    stop_grace_period: 60s
+    read_only: true
+    security_opt:
+      - "no-new-privileges:true"
+    cap_drop:
+      - "ALL"
+    tmpfs:
+      - "/tmp:uid=10001,gid=10001,mode=0750"
+      - "/logs:uid=10001,gid=10001,mode=0750"
+    env_file:
+      - path: ./envs.local
+        required: false
+    environment:
+      RUSTFS_ADDRESS: "0.0.0.0:9000"
+      RUSTFS_CONSOLE_ADDRESS: "0.0.0.0:9001"
+      RUSTFS_CONSOLE_ENABLE: "${RUSTFS_CONSOLE_ENABLE:-true}"
+      RUSTFS_VOLUMES: "${RUSTFS_VOLUMES:-/data}"
+      RUSTFS_REGION: "${RUSTFS_REGION:-us-east-1}"
+      RUSTFS_HEALTH_ENDPOINT_ENABLE: "true"
+      RUSTFS_OBS_LOGGER_LEVEL: "${RUSTFS_OBS_LOGGER_LEVEL:-info}"
+      RUSTFS_OBS_LOG_DIRECTORY: "/logs"
+      RUSTFS_ACCESS_KEY: "${RUSTFS_ACCESS_KEY}"
+      RUSTFS_SECRET_KEY: "${RUSTFS_SECRET_KEY}"
+    expose:
+      - "9000"
+      - "9001"
+    ports:
+      - "127.0.0.1:${RUSTFS_API_HOST_PORT:-9000}:9000"
+      - "127.0.0.1:${RUSTFS_CONSOLE_HOST_PORT:-9001}:9001"
+    volumes:
+      - "sofia-rustfs-data:/data"
+    networks:
+      - sofia-network
+    healthcheck:
+      test:
+        - "CMD"
+        - "curl"
+        - "-fsS"
+        - "http://127.0.0.1:9000/health"
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.00"
+          memory: 1G
+        reservations:
+          cpus: "0.25"
+          memory: 256M
+    labels:
+      app.name: "sofia"
+      app.component: "rustfs"
+      managed-by: "docker-compose"

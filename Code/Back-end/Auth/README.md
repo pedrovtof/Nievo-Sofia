@@ -65,14 +65,14 @@ Code/Back-end/Auth/
 │   │   ├── integration/
 │   │   └── unit/
 │   └── main.py                   # FastAPI initialization, lifespan & route setup
-└── env-example.md                # Environment configuration template
+└── env-example.txt               # Environment configuration template
 ```
 
 ---
 
 ## 3. Configuration & Environment
 
-Create a `.env` file based on [`env-example.md`](./env-example.md):
+Create a `.env` file based on [`env-example.txt`](./env-example.txt):
 
 | Variable | Description | Default |
 | :--- | :--- | :--- |
@@ -82,15 +82,15 @@ Create a `.env` file based on [`env-example.md`](./env-example.md):
 | `ENVIRONMENT` | Environment name (development/production) | `development` |
 | `PORT` | Local service port | `8000` |
 | `TELEMETRY_TRACING` | OpenTelemetry tracing enablement | `True` |
-| `PGSQL_DATABASE_AUTH_MIGRATION_CONNECTION_STRING` | PostgreSQL Alembic migration connection string (`app_migration_accounts`) | `postgresql://...` |
-| `PGSQL_DATABASE_PLATFORM_AUTH_ACCOUNTS_CONNECTION_STRING` | PostgreSQL application runtime connection string (`platform_auth`) | `postgresql://...` |
+| `PGSQL_DATABASE_AUTH_MIGRATION_CONNECTION_STRING` | PostgreSQL Alembic migration connection string (`app_migration_accounts`) | `postgresql://app_migration_accounts:[[REPLACE_WITH_POSTGRES_MIGRATION_PASSWORD]]@127.0.0.1:5434/accounts` |
+| `PGSQL_DATABASE_PLATFORM_AUTH_ACCOUNTS_CONNECTION_STRING` | PostgreSQL application runtime connection string (`platform_auth`) | `postgresql://platform_auth:[[REPLACE_WITH_POSTGRES_APP_PASSWORD]]@127.0.0.1:5434/accounts` |
 | `SALT_ENCRYPT_PASSWORD` | Cryptographic salt reference for password encryption configuration | `<generated-salt>` |
 | `ENCODE_ENCRYPT_PASSWORD` | Character encoding used for bcrypt password hashing | `utf-8` |
 | `REGEX_FOR_PASSWORD` | Password complexity validation regular expression | `^(?=.*[0-9])(?=.*[a-z])(?=.*[A-Z])(?=.*\W)(?!.* ).{8,16}$` |
 | `MIN_AGE_FOR_ACCOUNT` | Minimum age required to register an account | `8` |
 | `MAX_AGE_FOR_ACCOUNT` | Maximum age allowed to register an account | `90` |
 
-> **Local Docker PostgreSQL Port**: The local database container defined in [`Code/Infra/auth/docker-compose.yml`](../../Infra/auth/docker-compose.yml) (`postgres_node_auth_a`) maps host port **`5434`** to internal container port `${POSTGRES_DEFAULT_PORT}` (default `5432`). When running the Auth service or Alembic directly on the host against this container, point your connection strings to `127.0.0.1:5434`.
+> **Local Docker PostgreSQL (`sofia-postgres`)**: The local database container is managed by the modular Compose v2 stack in [`docker/postgres.yaml`](../../../docker/postgres.yaml) (`postgres:17.4-alpine`, `scram-sha-256`, default database `accounts`) and maps host loopback port **`127.0.0.1:5434`** (`POSTGRES_HOST_PORT:-5434`) to internal container port `5432`. Start the local infrastructure stack from the repository root with `make infra-up` (or selectively with `docker compose -f docker/network.yaml -f docker/volume.yaml -f docker/postgres.yaml --env-file docker/envs.local up -d`) and point your local Auth/Alembic connection strings in `.env` (from [`env-example.txt`](./env-example.txt)) to `127.0.0.1:5434/accounts`. See [Local Infrastructure Stack](../../../Documentation/config/docs/infrastructure/local-infrastructure.md) for host volume (`volumes/postgres`, `70:70`) prerequisites.
 
 ---
 
@@ -123,6 +123,20 @@ Ensure the Auth service is running and that an active `signup.terms` record exis
 ```bash
 locust -f locust/v1/signup/locustfile.py --host http://localhost:8000 --tags singup
 ```
+
+### 4.5 Automated Tests & CI (GitHub Actions)
+Unit and integration tests under `src/test/` run completely isolated with mocks (no PostgreSQL instance required). Every `pull_request` and `push` to `develop`, `staging`, or `main` affecting `Code/Back-end/Auth/**` triggers the [`.github/workflows/test-python-auth.yml`](../../../.github/workflows/test-python-auth.yml) workflow (Python `3.14`, `permissions: { contents: read }`, zero secrets), which performs static `py_compile` validation on `src/**/*.py` and `locust/v1/signup/locustfile.py` (without live load execution) followed by `pytest -v`.
+
+Run the same isolated suite locally from `Code/Back-end/Auth/`:
+```bash
+unset PGSQL_DATABASE_PLATFORM_AUTH_ACCOUNTS_CONNECTION_STRING
+PYTHONPATH="src" ENVIRONMENT="test" ENCODE_ENCRYPT_PASSWORD="utf-8" \
+REGEX_FOR_PASSWORD='^(?=.*[0-9])(?=.*[a-z])(?=.*[A-Z])(?=.*\W)(?!.* ).{8,16}$' \
+MIN_AGE_FOR_ACCOUNT="8" MAX_AGE_FOR_ACCOUNT="90" \
+pytest -v
+```
+
+For full pipeline details, triggers, and security guardrails, see [CI/CD Pipelines](../../../Documentation/config/docs/infrastructure/ci-cd.md).
 
 ---
 

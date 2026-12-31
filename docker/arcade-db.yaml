@@ -1,0 +1,95 @@
+# Declarative Single-Instance Persistent Multi-Model ArcadeDB service for local development.
+#
+# Read-only configuration validation (Compose v2):
+#   docker compose \
+#     -f docker/network.yaml \
+#     -f docker/volume.yaml \
+#     -f docker/arcade-db.yaml \
+#     --env-file docker/envs.local config
+#
+# Runtime user:
+#   Explicitly enforces UID:GID 1001:1001 to match the image's native non-root
+#   "arcadedb" user and satisfy strict CI hardening checks. Using "1000:1000" breaks
+#   startup because /home/arcadedb is private to 1001:1001, causing "Permission denied"
+#   on /home/arcadedb/bin/server.sh and /home/arcadedb/config.
+#   Verify with:
+#     docker run --rm --entrypoint id arcadedata/arcadedb:25.3.1
+#
+# Host pre-creation alert (run BEFORE first startup; UID:GID 1001:1001 for arcadedb):
+#   mkdir -p /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/arcade-db/databases \
+#            /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/arcade-db/config \
+#            /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/arcade-db/backups
+#   chmod 700 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/arcade-db \
+#             /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/arcade-db/databases \
+#             /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/arcade-db/config \
+#             /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/arcade-db/backups
+#   sudo chown -R 1001:1001 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/arcade-db
+#
+# Port policy:
+#   - 2480/tcp: HTTP/JSON API + Web Studio bound strictly to host loopback (127.0.0.1).
+#   - 2424/tcp: Binary protocol bound strictly to host loopback (127.0.0.1).
+#   - Extra protocol plugins (Bolt, Postgres, Gremlin, Redis, MongoDB, gRPC) are disabled.
+
+name: sofia
+
+services:
+  sofia-arcade-db:
+    container_name: sofia-arcade-db
+    image: "arcadedata/arcadedb:${ARCADEDB_TAG:-25.3.1}"
+    user: "1001:1001"
+    entrypoint:
+      - "/bin/sh"
+      - "-c"
+      - |
+        if [ -f /etc/arcadedb-seed/server-groups.json ] && [ ! -f /home/arcadedb/config/server-groups.json ]; then
+          cp /etc/arcadedb-seed/server-groups.json /home/arcadedb/config/server-groups.json
+        fi
+        exec /home/arcadedb/bin/server.sh
+    restart: unless-stopped
+    stop_grace_period: 60s
+    read_only: true
+    security_opt:
+      - "no-new-privileges:true"
+    cap_drop:
+      - "ALL"
+    tmpfs:
+      - "/tmp:uid=1001,gid=1001,mode=0750"
+      - "/home/arcadedb/log:uid=1001,gid=1001,mode=0750"
+    env_file:
+      - path: ./envs.local
+        required: false
+    environment:
+      ARCADEDB_OPTS_MEMORY: "${ARCADEDB_JVM_MEMORY:--Xms512m -Xmx1g}"
+      ARCADEDB_SETTINGS: "-Darcadedb.server.rootPassword=${ARCADEDB_ROOT_PASSWORD} -Darcadedb.server.httpIncomingHost=0.0.0.0 -Darcadedb.server.httpIncomingPort=2480 -Darcadedb.server.binaryIncomingHost=0.0.0.0 -Darcadedb.server.binaryIncomingPort=2424 -Darcadedb.ha.enabled=false"
+    ports:
+      - "127.0.0.1:${ARCADEDB_HTTP_PORT:-2480}:2480"
+      - "127.0.0.1:${ARCADEDB_BINARY_PORT:-2424}:2424"
+    volumes:
+      - "sofia-arcade-db-databases:/home/arcadedb/databases"
+      - "sofia-arcade-db-config:/home/arcadedb/config"
+      - "sofia-arcade-db-backups:/home/arcadedb/backups"
+      - "./arcade-db/server-groups.json:/etc/arcadedb-seed/server-groups.json:ro"
+    networks:
+      - sofia-network
+    healthcheck:
+      test:
+        - "CMD"
+        - "curl"
+        - "-fsS"
+        - "http://127.0.0.1:2480/api/v1/ready"
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.00"
+          memory: 2G
+        reservations:
+          cpus: "0.25"
+          memory: 512M
+    labels:
+      app.name: "sofia"
+      app.component: "arcade-db"
+      managed-by: "docker-compose"

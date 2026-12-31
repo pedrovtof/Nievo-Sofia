@@ -1,0 +1,113 @@
+# Environment template for local Sofia Docker services (PostgreSQL, Redis, Kafka, ArcadeDB, RustFS, OpenBao).
+#
+# Setup instructions:
+# 1. Copy this template to a gitignored local runtime file:
+#      cp docker/envs.example docker/envs.local
+#      chmod 600 docker/envs.local
+# 2. Create local secret files inside a gitignored directory:
+#      mkdir -p docker/secrets && chmod 700 docker/secrets
+#      # Redis ACL (UID:GID 999:1000)
+#      cp docker/redis/users.acl.example docker/secrets/redis-users.acl
+#      chmod 400 docker/secrets/redis-users.acl
+#      chown 999:1000 docker/secrets/redis-users.acl
+#      # OpenBao 32-byte static seal key (UID:GID 100:1000)
+#      openssl rand -out docker/secrets/unseal-key.txt 32
+#      chmod 400 docker/secrets/unseal-key.txt
+#      chown 100:1000 docker/secrets/unseal-key.txt
+# 3. Replace EVERY [[REPLACE_WITH_...]] placeholder in docker/envs.local and
+#    docker/secrets/redis-users.acl with strong local credentials (never use
+#    default credentials such as rustfsadmin/minioadmin).
+# 4. Pre-create persistent host volume directories with 0700 permissions and
+#    matching non-root ownership BEFORE running docker compose up:
+#      - PostgreSQL (70:70):    ${PROJECT_ROOT}/volumes/postgres
+#      - Redis (999:1000):      ${PROJECT_ROOT}/volumes/redis/{data/redis,backups}
+#      - Kafka (1000:1000):     ${PROJECT_ROOT}/volumes/kafka/data
+#      - ArcadeDB (1001:1001):  ${PROJECT_ROOT}/volumes/arcade-db/{databases,config,backups}
+#      - RustFS (10001:10001):  ${PROJECT_ROOT}/volumes/rustfs/data
+#      - OpenBao (100:1000):    ${PROJECT_ROOT}/volumes/openbao/data
+# 5. Keep docker/envs.local, docker/secrets/, volumes/, *.sql.gz, *.dump,
+#    *rustfs-credentials*, *unseal*, *root-token*, and .bao-token listed in .gitignore.
+
+# Global project settings
+# Note: Docker Compose v2 resolves relative driver_opts.device paths from docker/,
+# so use ".." or an absolute repository path to target <repo>/volumes/*.
+APP_NAME=sofia
+APP_ENV=development
+LOG_LEVEL=info
+PROJECT_ROOT=..
+
+# PostgreSQL (Declarative Single-Instance Persistent Mode)
+# - Runs non-root UID:GID 70:70 (postgres:17.4-alpine) with PGDATA=/var/lib/postgresql/data/pgdata.
+# - Pre-create ${PROJECT_ROOT}/volumes/postgres with chmod 700 and chown -R 70:70 before startup.
+# - Replace every [[REPLACE_WITH_...]] placeholder in docker/envs.local with strong credentials.
+POSTGRES_APPLICATION=postgres
+POSTGRES_TAG=17.4-alpine
+POSTGRES_HOST_PORT=5434
+POSTGRES_SHM_SIZE=256mb
+POSTGRES_DB=accounts
+POSTGRES_USER=[[REPLACE_WITH_POSTGRES_USER]]
+POSTGRES_PASSWORD=[[REPLACE_WITH_POSTGRES_PASSWORD]]
+POSTGRES_MIGRATION_USER=app_migration_accounts
+POSTGRES_MIGRATION_PASSWORD=[[REPLACE_WITH_POSTGRES_MIGRATION_PASSWORD]]
+POSTGRES_APP_USER=platform_auth
+POSTGRES_APP_PASSWORD=[[REPLACE_WITH_POSTGRES_APP_PASSWORD]]
+
+# Redis (Declarative Single-Instance Persistent Mode)
+REDIS_APPLICATION=redis
+REDIS_TAG=7.4.2-alpine
+REDIS_HOST_PORT=6379
+REDIS_MAXMEMORY=256mb
+REDIS_MAXMEMORY_POLICY=allkeys-lru
+REDIS_ADMIN_USER=[[REPLACE_WITH_REDIS_ADMIN_USER]]
+REDIS_PASSWORD=[[REPLACE_WITH_REDIS_PASSWORD]]
+REDIS_APP_USER=[[REPLACE_WITH_REDIS_APP_USER]]
+REDIS_APP_PASSWORD=[[REPLACE_WITH_REDIS_APP_PASSWORD]]
+
+# Apache Kafka (Declarative KRaft Single-Node Combined Mode)
+# KAFKA_CLUSTER_ID must be a valid 22-char URL-safe base64 16-byte UUID (never a plain-text name).
+# Generate a deterministic value locally, e.g.:
+#   python3 -c 'import uuid, base64; print(next(s for _ in iter(int, 1) if not (s := base64.urlsafe_b64encode(uuid.uuid4().bytes).decode().rstrip("=")).startswith("-")))'
+KAFKA_APPLICATION=kafka
+KAFKA_TAG=3.9.0
+KAFKA_EXTERNAL_HOST_PORT=9094
+KAFKA_HEAP_SIZE=512m
+KAFKA_CLUSTER_ID=[[REPLACE_WITH_KAFKA_CLUSTER_ID]]
+
+# ArcadeDB (Declarative Single-Instance Persistent Multi-Model Mode)
+ARCADEDB_APPLICATION=arcade-db
+ARCADEDB_TAG=25.3.1
+ARCADEDB_HTTP_PORT=2480
+ARCADEDB_BINARY_PORT=2424
+ARCADEDB_JVM_MEMORY=-Xms512m -Xmx1g
+ARCADEDB_ROOT_PASSWORD=[[REPLACE_WITH_ARCADEDB_ROOT_PASSWORD]]
+
+# RustFS (Declarative Single-Node / Single-Pool SNSD Object Storage)
+# Never use default credentials (e.g. rustfsadmin/minioadmin) and avoid "/" in
+# RUSTFS_ACCESS_KEY to keep AWS Signature v4 signing valid.
+RUSTFS_APPLICATION=rustfs
+RUSTFS_TAG=1.0.7
+RUSTFS_API_HOST_PORT=9000
+RUSTFS_CONSOLE_HOST_PORT=9001
+RUSTFS_CONSOLE_ENABLE=true
+RUSTFS_REGION=us-east-1
+RUSTFS_VOLUMES=/data
+RUSTFS_OBS_LOGGER_LEVEL=info
+RUSTFS_ACCESS_KEY=[[REPLACE_WITH_RUSTFS_ACCESS_KEY]]
+RUSTFS_SECRET_KEY=[[REPLACE_WITH_RUSTFS_SECRET_KEY]]
+
+# OpenBao (Declarative Single-Node Integrated Raft + Static Auto-Unseal)
+# - OPENBAO_TAG defaults to 2.5.1 (supports declarative audit, seal "static",
+#   initialize self-bootstrapping, and includes the v2.5.1 auto-unseal fix).
+# - OPENBAO_INITIAL_ADMIN_PASSWORD is used once on first boot by self-initialization
+#   to create the local userpass account "sofia-admin" (policy: local-admin).
+# - docker/openbao/config.hcl reads the 32-byte seal key from docker/secrets/unseal-key.txt
+#   mounted read-only at /openbao/secrets/unseal-key (chmod 400, chown 100:1000).
+# - BAO_STATIC_SEAL_KEY is reserved if the operator later switches seal "static"
+#   from file:///openbao/secrets/unseal-key to env://BAO_STATIC_SEAL_KEY.
+OPENBAO_APPLICATION=openbao
+OPENBAO_TAG=2.5.1
+OPENBAO_HOST_PORT=8200
+OPENBAO_LOG_LEVEL=info
+BAO_ADDR=http://127.0.0.1:8200
+OPENBAO_INITIAL_ADMIN_PASSWORD=[[REPLACE_WITH_OPENBAO_INITIAL_ADMIN_PASSWORD]]
+BAO_STATIC_SEAL_KEY=[[REPLACE_WITH_STATIC_SEAL_KEY]]

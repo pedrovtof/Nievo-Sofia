@@ -1,0 +1,162 @@
+# Persistent host-backed volumes for local Sofia services.
+#
+# SECURITY & PERMISSIONS PRE-CREATION ALERT:
+# Create all host directories with restricted permissions (0700) and non-root
+# ownership matching each container user BEFORE starting Docker Compose so
+# Docker never auto-creates world-traversable 0755 root:root directories:
+#
+#   # PostgreSQL (postgres:17.4-alpine -> UID:GID 70:70)
+#   mkdir -p /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/postgres
+#   chmod 700 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/postgres
+#   chown -R 70:70 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/postgres
+#
+#   # Redis (redis:7.4.2-alpine -> UID:GID 999:1000)
+#   mkdir -p /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/redis/data/redis \
+#            /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/redis/backups
+#   chmod 700 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/redis \
+#             /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/redis/data \
+#             /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/redis/data/redis \
+#             /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/redis/backups
+#   chown -R 999:1000 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/redis
+#
+#   # Apache Kafka (apache/kafka:3.9.0 -> UID:GID 1000:1000)
+#   mkdir -p /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/kafka/data
+#   chmod 700 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/kafka \
+#             /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/kafka/data
+#   chown -R 1000:1000 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/kafka
+#
+#   # ArcadeDB (arcadedata/arcadedb:25.3.1 -> UID:GID 1001:1001; verify with:
+#   #   docker run --rm --entrypoint id arcadedata/arcadedb:25.3.1)
+#   mkdir -p /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/arcade-db/databases \
+#            /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/arcade-db/config \
+#            /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/arcade-db/backups
+#   chmod 700 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/arcade-db \
+#             /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/arcade-db/databases \
+#             /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/arcade-db/config \
+#             /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/arcade-db/backups
+#   chown -R 1001:1001 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/arcade-db
+#
+#   # RustFS (rustfs/rustfs:1.0.7 -> UID:GID 10001:10001)
+#   mkdir -p /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/rustfs/data
+#   chmod 700 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/rustfs \
+#             /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/rustfs/data
+#   chown -R 10001:10001 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/rustfs
+#
+#   # OpenBao (quay.io/openbao/openbao:2.5.1 -> UID:GID 100:1000)
+#   mkdir -p /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/openbao/data
+#   chmod 700 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/openbao \
+#             /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/openbao/data
+#   chown -R 100:1000 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/openbao
+#
+# Ensure "volumes/", "docker/envs.local", "docker/secrets/", "*.sql.gz", and "*.dump" are listed in .gitignore before running.
+
+name: sofia
+
+volumes:
+  sofia-postgres-data:
+    name: sofia-postgres-data
+    driver: local
+    driver_opts:
+      type: "none"
+      o: "bind"
+      device: "${PROJECT_ROOT:-/home/pedrovotf/Desktop/Projects/Nievo-Sofia}/volumes/${POSTGRES_APPLICATION:-postgres}"
+    labels:
+      app.name: "sofia"
+      app.component: "postgres"
+      managed-by: "docker-compose"
+
+  sofia-redis-data:
+    name: sofia-redis-data
+    driver: local
+    driver_opts:
+      type: "none"
+      o: "bind"
+      device: "${PROJECT_ROOT:-/home/pedrovotf/Desktop/Projects/Nievo-Sofia}/volumes/${REDIS_APPLICATION:-redis}/data"
+    labels:
+      app.name: "sofia"
+      app.component: "redis"
+      managed-by: "docker-compose"
+
+  sofia-redis-backups:
+    name: sofia-redis-backups
+    driver: local
+    driver_opts:
+      type: "none"
+      o: "bind"
+      device: "${PROJECT_ROOT:-/home/pedrovotf/Desktop/Projects/Nievo-Sofia}/volumes/${REDIS_APPLICATION:-redis}/backups"
+    labels:
+      app.name: "sofia"
+      app.component: "redis"
+      managed-by: "docker-compose"
+
+  sofia-kafka-data:
+    name: sofia-kafka-data
+    driver: local
+    driver_opts:
+      type: "none"
+      o: "bind"
+      device: "${PROJECT_ROOT:-/home/pedrovotf/Desktop/Projects/Nievo-Sofia}/volumes/${KAFKA_APPLICATION:-kafka}/data"
+    labels:
+      app.name: "sofia"
+      app.component: "kafka"
+      managed-by: "docker-compose"
+
+  sofia-arcade-db-databases:
+    name: sofia-arcade-db-databases
+    driver: local
+    driver_opts:
+      type: "none"
+      o: "bind"
+      device: "${PROJECT_ROOT:-/home/pedrovotf/Desktop/Projects/Nievo-Sofia}/volumes/${ARCADEDB_APPLICATION:-arcade-db}/databases"
+    labels:
+      app.name: "sofia"
+      app.component: "arcade-db"
+      managed-by: "docker-compose"
+
+  sofia-arcade-db-config:
+    name: sofia-arcade-db-config
+    driver: local
+    driver_opts:
+      type: "none"
+      o: "bind"
+      device: "${PROJECT_ROOT:-/home/pedrovotf/Desktop/Projects/Nievo-Sofia}/volumes/${ARCADEDB_APPLICATION:-arcade-db}/config"
+    labels:
+      app.name: "sofia"
+      app.component: "arcade-db"
+      managed-by: "docker-compose"
+
+  sofia-arcade-db-backups:
+    name: sofia-arcade-db-backups
+    driver: local
+    driver_opts:
+      type: "none"
+      o: "bind"
+      device: "${PROJECT_ROOT:-/home/pedrovotf/Desktop/Projects/Nievo-Sofia}/volumes/${ARCADEDB_APPLICATION:-arcade-db}/backups"
+    labels:
+      app.name: "sofia"
+      app.component: "arcade-db"
+      managed-by: "docker-compose"
+
+  sofia-rustfs-data:
+    name: sofia-rustfs-data
+    driver: local
+    driver_opts:
+      type: "none"
+      o: "bind"
+      device: "${PROJECT_ROOT:-/home/pedrovotf/Desktop/Projects/Nievo-Sofia}/volumes/${RUSTFS_APPLICATION:-rustfs}/data"
+    labels:
+      app.name: "sofia"
+      app.component: "rustfs"
+      managed-by: "docker-compose"
+
+  sofia-openbao-data:
+    name: sofia-openbao-data
+    driver: local
+    driver_opts:
+      type: "none"
+      o: "bind"
+      device: "${PROJECT_ROOT:-/home/pedrovotf/Desktop/Projects/Nievo-Sofia}/volumes/${OPENBAO_APPLICATION:-openbao}/data"
+    labels:
+      app.name: "sofia"
+      app.component: "openbao"
+      managed-by: "docker-compose"
