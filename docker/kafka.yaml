@@ -25,6 +25,14 @@ services:
     container_name: sofia-kafka
     image: "apache/kafka:${KAFKA_TAG:-3.9.0}"
     user: "1000:1000"
+    command:
+      - "/bin/sh"
+      - "-c"
+      - |
+        if [ -f /mnt/shared/config/tools-log4j.properties ]; then
+          cp /mnt/shared/config/tools-log4j.properties /opt/kafka/config/tools-log4j.properties
+        fi
+        exec /etc/kafka/docker/run
     restart: unless-stopped
     stop_grace_period: 60s
     read_only: true
@@ -49,6 +57,7 @@ services:
     volumes:
       - "sofia-kafka-data:/var/lib/kafka/data"
       - "./kafka/server.properties:/mnt/shared/config/server.properties:ro"
+      - "./kafka/tools-log4j.properties:/mnt/shared/config/tools-log4j.properties:ro"
     networks:
       - sofia-network
     healthcheck:

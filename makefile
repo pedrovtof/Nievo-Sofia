@@ -35,6 +35,10 @@ infra-check: ## Verify local env, secrets (Redis ACL / OpenBao seal key), and 07
 		echo "  cp $(LOCAL_INFRA_ENV_EXAMPLE) $(LOCAL_INFRA_ENV_FILE) && chmod 600 $(LOCAL_INFRA_ENV_FILE)"; \
 		echo "  Then replace every [[REPLACE_WITH_...]] placeholder before startup."; \
 		missing=1; \
+	elif ! python3 -c 'import base64, pathlib, re, sys; lines = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8").splitlines(); matches = [l.split("=", 1)[1].strip().strip("\"").strip("\x27") for l in lines if l.strip().startswith("KAFKA_CLUSTER_ID=")]; cid = matches[-1] if matches else ""; ok = bool(cid) and "REPLACE_WITH" not in cid and bool(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]{21}(?:==)?", cid)); raw = base64.urlsafe_b64decode(cid if cid.endswith("==") else cid + "==") if ok else b""; sys.exit(0 if (len(raw) == 16 and raw not in (b"\x00" * 16, b"\x00" * 15 + b"\x01")) else 1)' "$(LOCAL_INFRA_ENV_FILE)"; then \
+		echo "[INVALID] KAFKA_CLUSTER_ID in $(LOCAL_INFRA_ENV_FILE) — KRaft requires a 22-char URL-safe base64 16-byte UUID (plain-text strings fail storage format):"; \
+		echo "  python3 -c 'import uuid, base64; print(next(s for _ in iter(int, 1) if not (s := base64.urlsafe_b64encode(uuid.uuid4().bytes).decode().rstrip(\"=\")).startswith(\"-\")))'"; \
+		missing=1; \
 	fi; \
 	if [ ! -f "$(LOCAL_INFRA_REDIS_ACL)" ]; then \
 		echo "[MISSING] $(LOCAL_INFRA_REDIS_ACL) — create it with restricted non-root ownership (999:1000):"; \

@@ -64,8 +64,9 @@ REDIS_APP_USER=[[REPLACE_WITH_REDIS_APP_USER]]
 REDIS_APP_PASSWORD=[[REPLACE_WITH_REDIS_APP_PASSWORD]]
 
 # Apache Kafka (Declarative KRaft Single-Node Combined Mode)
-# Generate a deterministic 22-char URL-safe base64 UUID for KAFKA_CLUSTER_ID locally, e.g.:
-#   python3 -c 'import uuid, base64; print(base64.urlsafe_b64encode(uuid.uuid4().bytes).decode().rstrip("="))'
+# KAFKA_CLUSTER_ID must be a valid 22-char URL-safe base64 16-byte UUID (never a plain-text name).
+# Generate a deterministic value locally, e.g.:
+#   python3 -c 'import uuid, base64; print(next(s for _ in iter(int, 1) if not (s := base64.urlsafe_b64encode(uuid.uuid4().bytes).decode().rstrip("=")).startswith("-")))'
 KAFKA_APPLICATION=kafka
 KAFKA_TAG=3.9.0
 KAFKA_EXTERNAL_HOST_PORT=9094

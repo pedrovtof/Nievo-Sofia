@@ -83,7 +83,7 @@ flowchart LR
 
 ## 3. Docker Local Data Stack (`docker/`)
 
-The local Docker layer follows a strict **one concern per file** structure (18 version-controlled files total across 6 services) under [`docker/`](../../../../docker/) using Compose project name `sofia`:
+The local Docker layer follows a strict **one concern per file** structure (19 version-controlled files total across 6 services) under [`docker/`](../../../../docker/) using Compose project name `sofia`:
 
 - **Shared Network ([`docker/network.yaml`](../../../../docker/network.yaml))**: Declares the `sofia-network` bridge network shared by all local data services.
 - **Host-Backed Persistent Volumes ([`docker/volume.yaml`](../../../../docker/volume.yaml))**: Declares nine bind-mounted named volumes rooted under `${PROJECT_ROOT}/volumes/{postgres,redis,kafka,arcade-db,rustfs,openbao}`.
@@ -143,10 +143,10 @@ chmod 400 docker/secrets/unseal-key.txt
 sudo chown 100:1000 docker/secrets/unseal-key.txt
 ```
 
-To generate a valid 22-character URL-safe base64 UUID for `KAFKA_CLUSTER_ID` in `docker/envs.local`:
+To generate a valid 22-character URL-safe base64 16-byte UUID for `KAFKA_CLUSTER_ID` in `docker/envs.local` (plain-text strings are rejected by KRaft `Uuid.fromString` during `kafka-storage.sh format`):
 
 ```bash
-python3 -c 'import uuid, base64; print(base64.urlsafe_b64encode(uuid.uuid4().bytes).decode().rstrip("="))'
+python3 -c 'import uuid, base64; print(next(s for _ in iter(int, 1) if not (s := base64.urlsafe_b64encode(uuid.uuid4().bytes).decode().rstrip("=")).startswith("-")))'
 ```
 
 ### 3.2 Service Specifications
@@ -166,10 +166,10 @@ python3 -c 'import uuid, base64; print(base64.urlsafe_b64encode(uuid.uuid4().byt
 - **Healthcheck & Resources**: Authenticated `redis-cli ping` (`PONG`) via `REDISCLI_AUTH` / `REDIS_HEALTHCHECK_USER`; limits `0.50 CPU / 512M RAM`, reservations `0.10 CPU / 128M RAM`, `stop_grace_period: 60s`.
 
 #### Apache Kafka (`sofia-kafka`)
-- **Files**: [`docker/kafka.yaml`](../../../../docker/kafka.yaml), [`docker/kafka/server.properties`](../../../../docker/kafka/server.properties)
+- **Files**: [`docker/kafka.yaml`](../../../../docker/kafka.yaml), [`docker/kafka/server.properties`](../../../../docker/kafka/server.properties), [`docker/kafka/tools-log4j.properties`](../../../../docker/kafka/tools-log4j.properties)
 - **Image & Topology**: `apache/kafka:3.9.0` (`KAFKA_TAG`) in declarative KRaft Single-Node Combined mode (`process.roles=broker,controller`, `node.id=1`, `controller.quorum.voters=1@sofia-kafka:9093`, zero ZooKeeper).
 - **Listeners & Governance**: Separated listeners (`INTERNAL://sofia-kafka:9092` on `sofia-network`, `CONTROLLER://0.0.0.0:9093` strictly internal, `EXTERNAL://127.0.0.1:9094` loopback-only), `auto.create.topics.enable=false`, `controlled.shutdown.enable=true`, single-node replication factor `1`, and bounded retention (`168h` / `1 GiB` per partition, `256 MiB` segments, `1 MiB` max message size).
-- **Hardening**: Non-root `user: "1000:1000"`, `read_only: true`, `no-new-privileges:true`, `cap_drop: [ALL]`, `tmpfs` for `/tmp`, `/opt/kafka/config`, and `/opt/kafka/logs`, and read-only mount at `/mnt/shared/config/server.properties` (merged cleanly at startup by the Kafka wrapper).
+- **Hardening**: Non-root `user: "1000:1000"`, `read_only: true`, `no-new-privileges:true`, `cap_drop: [ALL]`, `tmpfs` for `/tmp`, `/opt/kafka/config`, and `/opt/kafka/logs`, read-only mount at `/mnt/shared/config/server.properties` (merged cleanly at startup by the Kafka wrapper), and read-only mount at `/mnt/shared/config/tools-log4j.properties` seeded at startup into the `tmpfs`-backed `/opt/kafka/config/tools-log4j.properties` before `/etc/kafka/docker/run` so CLI utilities (`kafka-storage.sh`, `kafka-broker-api-versions.sh`) resolve Log4j cleanly under `read_only: true`.
 - **Healthcheck & Resources**: `kafka-broker-api-versions.sh --bootstrap-server 127.0.0.1:9092`; JVM heap `KAFKA_HEAP_SIZE=512m` (`-Xms512m -Xmx512m`), container limits `1.00 CPU / 1536M RAM`, reservations `0.25 CPU / 512M RAM`, `stop_grace_period: 60s`.
 
 #### ArcadeDB (`sofia-arcade-db`)
@@ -268,7 +268,7 @@ For day-to-day workflows from the repository root, the root [`makefile`](../../.
 
 | Target | Behavior |
 | :--- | :--- |
-| `make infra-check` | Verifies that `docker/envs.local`, `docker/secrets/redis-users.acl`, `docker/secrets/unseal-key.txt`, and every persistent volume directory under `volumes/{postgres,redis/data/redis,redis/backups,kafka/data,arcade-db/{databases,config,backups},rustfs/data,openbao/data}` exist; aborts with exact `chmod 700`/`400` and non-root `chown` (`70:70` PostgreSQL, `999:1000` Redis, `1000:1000` Kafka & ArcadeDB, `10001:10001` RustFS, `100:1000` OpenBao) commands if anything is missing. |
+| `make infra-check` | Verifies that `docker/envs.local`, `docker/secrets/redis-users.acl`, `docker/secrets/unseal-key.txt`, and every persistent volume directory under `volumes/{postgres,redis/data/redis,redis/backups,kafka/data,arcade-db/{databases,config,backups},rustfs/data,openbao/data}` exist, and validates `KAFKA_CLUSTER_ID` as a 22-character URL-safe Base64 16-byte KRaft UUID; aborts with exact `chmod 700`/`400` and non-root `chown` (`70:70` PostgreSQL, `999:1000` Redis, `1000:1000` Kafka & ArcadeDB, `10001:10001` RustFS, `100:1000` OpenBao) or UUID generation commands if anything is missing or invalid. |
 | `make infra-config` | Runs read-only Compose v2 validation (`docker compose ... config >/dev/null`) across all six services, falling back to `docker/envs.example` when `docker/envs.local` is not yet present. |
 | `make infra-up` | Executes `infra-check`, starts PostgreSQL, Redis, Kafka, ArcadeDB, RustFS, and OpenBao (`up -d`), and prints container status (`ps`). |
 | `make infra-down` | Stops and removes the stack containers (`down`) and removes persisted runtime data under `volumes/` (using `sudo` fallback when required by `0700` non-root container UIDs) while preserving the pre-created directory structure and permissions. |
@@ -408,7 +408,7 @@ terraform/.state/
 - [CI/CD Pipelines (GitHub Actions)](ci-cd.md)
 - [`.github/workflows/test-docker-infra.yml`](../../../../.github/workflows/test-docker-infra.yml)
 
-### Docker (`docker/` — 18 files)
+### Docker (`docker/` — 19 files)
 - [`docker/network.yaml`](../../../../docker/network.yaml)
 - [`docker/volume.yaml`](../../../../docker/volume.yaml)
 - [`docker/envs.example`](../../../../docker/envs.example)
@@ -420,6 +420,7 @@ terraform/.state/
 - [`docker/redis/users.acl.example`](../../../../docker/redis/users.acl.example)
 - [`docker/kafka.yaml`](../../../../docker/kafka.yaml)
 - [`docker/kafka/server.properties`](../../../../docker/kafka/server.properties)
+- [`docker/kafka/tools-log4j.properties`](../../../../docker/kafka/tools-log4j.properties)
 - [`docker/arcade-db.yaml`](../../../../docker/arcade-db.yaml)
 - [`docker/arcade-db/server-groups.json`](../../../../docker/arcade-db/server-groups.json)
 - [`docker/rustfs.yaml`](../../../../docker/rustfs.yaml)

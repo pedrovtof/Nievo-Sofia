@@ -24,6 +24,15 @@ YYYY-MM-DD - [TYPE] - [GENERAL-DESCRIPTION]
 
 ### Changelog
 
+2026-12-31 - [FIX] - Correção do bootstrap de logging CLI (tools-log4j.properties) do Apache Kafka e validação prévia do KAFKA_CLUSTER_ID KRaft
+
+Detalhes:
+
+- Criação de docker/kafka/tools-log4j.properties e atualização de docker/kafka.yaml para copiar o arquivo montado :ro para /opt/kafka/config/tools-log4j.properties (em tmpfs sob read_only: true) antes de executar /etc/kafka/docker/run, corrigindo FileNotFoundException em kafka-storage.sh e kafka-broker-api-versions.sh - Pedro Victor - 2026-12-31 - #21 - PENDING
+- Atualização de docker/envs.example e do target infra-check no makefile para validar KAFKA_CLUSTER_ID como UUID Base64 URL-safe de 22 caracteres (16 bytes) exigido pelo modo KRaft, além de sincronização de Documentation/config/docs/infrastructure/local-infrastructure.md e README.md - Pedro Victor - 2026-12-31 - #21 - PENDING
+
+---
+
 2026-12-31 - [CHG] - Limpeza automática dos dados de volumes locais no target make infra-down preservando a estrutura de pastas
 
 Detalhes:
