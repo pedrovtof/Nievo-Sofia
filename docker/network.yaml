@@ -6,6 +6,8 @@
 #     -f docker/redis.yaml \
 #     -f docker/kafka.yaml \
 #     -f docker/arcade-db.yaml \
+#     -f docker/rustfs.yaml \
+#     -f docker/openbao.yaml \
 #     --env-file docker/envs.local config
 
 name: sofia

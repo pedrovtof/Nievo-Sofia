@@ -1,0 +1,87 @@
+# Declarative Single-Node Integrated Raft OpenBao service for local development.
+#
+# Read-only configuration validation (Compose v2):
+#   docker compose \
+#     -f docker/network.yaml \
+#     -f docker/volume.yaml \
+#     -f docker/openbao.yaml \
+#     --env-file docker/envs.local config
+#
+# Host pre-creation alert (run BEFORE first startup; UID:GID 100:1000 for openbao):
+#   mkdir -p /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/openbao/data
+#   chmod 700 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/openbao \
+#             /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/openbao/data
+#   chown -R 100:1000 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/openbao
+#
+# Static seal key preparation (keep docker/secrets/ gitignored; 32-byte key):
+#   mkdir -p docker/secrets && chmod 700 docker/secrets
+#   openssl rand -out docker/secrets/unseal-key.txt 32
+#   chmod 400 docker/secrets/unseal-key.txt
+#   chown 100:1000 docker/secrets/unseal-key.txt
+#
+# Port and endpoint security policy:
+#   - 8200/tcp: HTTP API and Web UI bound strictly to host loopback (127.0.0.1).
+#   - 8201/tcp: Raft cluster port kept strictly internal (never published to host).
+#   - If fronted by an external reverse proxy later, enable TLS (tls_disable = false)
+#     and block /v1/sys/init*, /v1/sys/unseal*, /v1/sys/seal*, /v1/sys/step-down*,
+#     /v1/sys/raw*, /v1/sys/pprof*, /v1/sys/monitor*, /v1/sys/host-info*,
+#     /v1/sys/config/state*, and /v1/sys/metrics* at the edge.
+
+name: sofia
+
+services:
+  sofia-openbao:
+    container_name: sofia-openbao
+    image: "quay.io/openbao/openbao:${OPENBAO_TAG:-2.5.1}"
+    user: "100:1000"
+    command:
+      - "bao"
+      - "server"
+      - "-config=/openbao/config/config.hcl"
+    restart: unless-stopped
+    stop_grace_period: 60s
+    read_only: true
+    security_opt:
+      - "no-new-privileges:true"
+    cap_drop:
+      - "ALL"
+    tmpfs:
+      - "/tmp:uid=100,gid=1000,mode=0750"
+    env_file:
+      - path: ./envs.local
+        required: false
+    environment:
+      BAO_ADDR: "${BAO_ADDR:-http://127.0.0.1:8200}"
+      BAO_LOG_LEVEL: "${OPENBAO_LOG_LEVEL:-info}"
+      OPENBAO_INITIAL_ADMIN_PASSWORD: "${OPENBAO_INITIAL_ADMIN_PASSWORD}"
+    expose:
+      - "8200"
+    ports:
+      - "127.0.0.1:${OPENBAO_HOST_PORT:-8200}:8200"
+    volumes:
+      - "sofia-openbao-data:/openbao/data"
+      - "./openbao/config.hcl:/openbao/config/config.hcl:ro"
+      - "./openbao/policies:/openbao/policies:ro"
+      - "./secrets/unseal-key.txt:/openbao/secrets/unseal-key:ro"
+    networks:
+      - sofia-network
+    healthcheck:
+      test:
+        - "CMD-SHELL"
+        - "bao status -address=\"$${BAO_ADDR:-http://127.0.0.1:8200}\" >/dev/null 2>&1; rc=$$?; [ \"$$rc\" -eq 0 ] || [ \"$$rc\" -eq 2 ]"
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 512M
+        reservations:
+          cpus: "0.10"
+          memory: 128M
+    labels:
+      app.name: "sofia"
+      app.component: "openbao"
+      managed-by: "docker-compose"

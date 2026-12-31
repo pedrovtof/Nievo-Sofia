@@ -30,7 +30,19 @@
 #             /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/arcade-db/backups
 #   chown -R 1000:1000 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/arcade-db
 #
-# Ensure "volumes/" and "docker/envs.local" are listed in .gitignore before running.
+#   # RustFS (rustfs/rustfs:1.0.7 -> UID:GID 10001:10001)
+#   mkdir -p /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/rustfs/data
+#   chmod 700 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/rustfs \
+#             /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/rustfs/data
+#   chown -R 10001:10001 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/rustfs
+#
+#   # OpenBao (quay.io/openbao/openbao:2.5.1 -> UID:GID 100:1000)
+#   mkdir -p /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/openbao/data
+#   chmod 700 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/openbao \
+#             /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/openbao/data
+#   chown -R 100:1000 /home/pedrovotf/Desktop/Projects/Nievo-Sofia/volumes/openbao
+#
+# Ensure "volumes/", "docker/envs.local", and "docker/secrets/" are listed in .gitignore before running.
 
 name: sofia
 
@@ -105,4 +117,28 @@ volumes:
     labels:
       app.name: "sofia"
       app.component: "arcade-db"
+      managed-by: "docker-compose"
+
+  sofia-rustfs-data:
+    name: sofia-rustfs-data
+    driver: local
+    driver_opts:
+      type: "none"
+      o: "bind"
+      device: "${PROJECT_ROOT:-/home/pedrovotf/Desktop/Projects/Nievo-Sofia}/volumes/${RUSTFS_APPLICATION:-rustfs}/data"
+    labels:
+      app.name: "sofia"
+      app.component: "rustfs"
+      managed-by: "docker-compose"
+
+  sofia-openbao-data:
+    name: sofia-openbao-data
+    driver: local
+    driver_opts:
+      type: "none"
+      o: "bind"
+      device: "${PROJECT_ROOT:-/home/pedrovotf/Desktop/Projects/Nievo-Sofia}/volumes/${OPENBAO_APPLICATION:-openbao}/data"
+    labels:
+      app.name: "sofia"
+      app.component: "openbao"
       managed-by: "docker-compose"

@@ -5,7 +5,8 @@ AUTH_DOCKER_PATH=Code/Infra/auth/docker-compose.yml
 LOCAL_INFRA_ENV_FILE=docker/envs.local
 LOCAL_INFRA_ENV_EXAMPLE=docker/envs.example
 LOCAL_INFRA_REDIS_ACL=docker/secrets/redis-users.acl
-LOCAL_INFRA_COMPOSE_FILES=-f docker/network.yaml -f docker/volume.yaml -f docker/redis.yaml -f docker/kafka.yaml -f docker/arcade-db.yaml
+LOCAL_INFRA_OPENBAO_UNSEAL_KEY=docker/secrets/unseal-key.txt
+LOCAL_INFRA_COMPOSE_FILES=-f docker/network.yaml -f docker/volume.yaml -f docker/redis.yaml -f docker/kafka.yaml -f docker/arcade-db.yaml -f docker/rustfs.yaml -f docker/openbao.yaml
 LOCAL_INFRA_COMPOSE=docker compose $(LOCAL_INFRA_COMPOSE_FILES) --env-file $(LOCAL_INFRA_ENV_FILE)
 
 DOCKER_TAG=xxxxxxxxx # https://generate-random.org/hashes md5 128 -> lower
@@ -34,7 +35,7 @@ auth-infra-up: ## Create the auth infra
 auth-infra-down: ## Down the auth infra
 	docker compose -f $(AUTH_DOCKER_PATH) down 
 
-infra-check: ## Verify local env, Redis ACL, and 0700 non-root volume prerequisites
+infra-check: ## Verify local env, secrets (Redis ACL / OpenBao seal key), and 0700 non-root volume prerequisites
 	@missing=0; \
 	if [ ! -f "$(LOCAL_INFRA_ENV_FILE)" ]; then \
 		echo "[MISSING] $(LOCAL_INFRA_ENV_FILE) — create it from template:"; \
@@ -47,6 +48,13 @@ infra-check: ## Verify local env, Redis ACL, and 0700 non-root volume prerequisi
 		echo "  mkdir -p docker/secrets && chmod 700 docker/secrets"; \
 		echo "  cp docker/redis/users.acl.example $(LOCAL_INFRA_REDIS_ACL)"; \
 		echo "  chmod 400 $(LOCAL_INFRA_REDIS_ACL) && sudo chown 999:1000 $(LOCAL_INFRA_REDIS_ACL)"; \
+		missing=1; \
+	fi; \
+	if [ ! -f "$(LOCAL_INFRA_OPENBAO_UNSEAL_KEY)" ]; then \
+		echo "[MISSING] $(LOCAL_INFRA_OPENBAO_UNSEAL_KEY) — generate a 32-byte static seal key with restricted non-root ownership (100:1000):"; \
+		echo "  mkdir -p docker/secrets && chmod 700 docker/secrets"; \
+		echo "  openssl rand -out $(LOCAL_INFRA_OPENBAO_UNSEAL_KEY) 32"; \
+		echo "  chmod 400 $(LOCAL_INFRA_OPENBAO_UNSEAL_KEY) && sudo chown 100:1000 $(LOCAL_INFRA_OPENBAO_UNSEAL_KEY)"; \
 		missing=1; \
 	fi; \
 	for dir in volumes/redis/data/redis volumes/redis/backups; do \
@@ -76,6 +84,20 @@ infra-check: ## Verify local env, Redis ACL, and 0700 non-root volume prerequisi
 			break; \
 		fi; \
 	done; \
+	if [ ! -d "volumes/rustfs/data" ]; then \
+		echo "[MISSING] volumes/rustfs/data — pre-create with chmod 700 and non-root UID:GID 10001:10001 (rustfs/rustfs:1.0.7):"; \
+		echo "  mkdir -p volumes/rustfs/data"; \
+		echo "  chmod 700 volumes/rustfs volumes/rustfs/data"; \
+		echo "  sudo chown -R 10001:10001 volumes/rustfs"; \
+		missing=1; \
+	fi; \
+	if [ ! -d "volumes/openbao/data" ]; then \
+		echo "[MISSING] volumes/openbao/data — pre-create with chmod 700 and non-root UID:GID 100:1000 (quay.io/openbao/openbao:2.5.1):"; \
+		echo "  mkdir -p volumes/openbao/data"; \
+		echo "  chmod 700 volumes/openbao volumes/openbao/data"; \
+		echo "  sudo chown -R 100:1000 volumes/openbao"; \
+		missing=1; \
+	fi; \
 	if [ "$$missing" -ne 0 ]; then \
 		echo ""; \
 		echo "Aborted to prevent Docker from auto-creating 0755 root:root host directories or starting with missing secrets."; \
@@ -83,7 +105,7 @@ infra-check: ## Verify local env, Redis ACL, and 0700 non-root volume prerequisi
 	fi; \
 	echo "All local infra prerequisites are present."
 
-infra-config: ## Validate local Redis, Kafka, and ArcadeDB Docker Compose configuration
+infra-config: ## Validate local Redis, Kafka, ArcadeDB, RustFS, and OpenBao Docker Compose configuration
 	@env_file="$(LOCAL_INFRA_ENV_FILE)"; \
 	if [ ! -f "$$env_file" ]; then \
 		env_file="$(LOCAL_INFRA_ENV_EXAMPLE)"; \
@@ -92,21 +114,21 @@ infra-config: ## Validate local Redis, Kafka, and ArcadeDB Docker Compose config
 	docker compose $(LOCAL_INFRA_COMPOSE_FILES) --env-file "$$env_file" config >/dev/null && \
 	echo "Docker Compose configuration is valid ($$env_file)."
 
-infra-up: infra-check ## Start local Redis, Kafka, and ArcadeDB services
+infra-up: infra-check ## Start local Redis, Kafka, ArcadeDB, RustFS, and OpenBao services
 	$(LOCAL_INFRA_COMPOSE) up -d
 	$(LOCAL_INFRA_COMPOSE) ps
 
-infra-down: ## Stop local Redis, Kafka, and ArcadeDB services
+infra-down: ## Stop local Redis, Kafka, ArcadeDB, RustFS, and OpenBao services
 	@env_file="$(LOCAL_INFRA_ENV_FILE)"; \
 	if [ ! -f "$$env_file" ]; then env_file="$(LOCAL_INFRA_ENV_EXAMPLE)"; fi; \
 	docker compose $(LOCAL_INFRA_COMPOSE_FILES) --env-file "$$env_file" down
 
-infra-ps: ## Show status of local Redis, Kafka, and ArcadeDB services
+infra-ps: ## Show status of local Redis, Kafka, ArcadeDB, RustFS, and OpenBao services
 	@env_file="$(LOCAL_INFRA_ENV_FILE)"; \
 	if [ ! -f "$$env_file" ]; then env_file="$(LOCAL_INFRA_ENV_EXAMPLE)"; fi; \
 	docker compose $(LOCAL_INFRA_COMPOSE_FILES) --env-file "$$env_file" ps
 
-infra-logs: ## Follow logs of local Redis, Kafka, and ArcadeDB services
+infra-logs: ## Follow logs of local Redis, Kafka, ArcadeDB, RustFS, and OpenBao services
 	@env_file="$(LOCAL_INFRA_ENV_FILE)"; \
 	if [ ! -f "$$env_file" ]; then env_file="$(LOCAL_INFRA_ENV_EXAMPLE)"; fi; \
 	docker compose $(LOCAL_INFRA_COMPOSE_FILES) --env-file "$$env_file" logs -f --tail=100

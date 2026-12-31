@@ -726,6 +726,12 @@ appendonlydir/
 *kafka-jaas*
 *kafka-credentials*
 
+# RustFS and OpenBao local credentials, seal keys, and tokens
+*rustfs-credentials*
+*unseal*
+*root-token*
+.bao-token
+
 # Terraform and Terragrunt local state, caches, and variable overrides
 *.tfstate
 *.tfstate.*

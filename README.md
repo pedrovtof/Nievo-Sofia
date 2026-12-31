@@ -27,20 +27,22 @@ Desenvolvido por um grupo de amigos e entusiastas de tecnologia, o Sofia tem com
 
 O repositório inclui uma base declarativa de infraestrutura local dividida em três camadas modulares (todas utilizando apenas placeholders para segredos no controle de versão):
 
-* **Docker — Stack Local de Dados (`docker/` — 10 arquivos, uma preocupação por arquivo)**:
-  * **Rede e Volumes**: rede compartilhada `sofia-network` (`docker/network.yaml`), volumes persistentes no host sob `volumes/{redis,kafka,arcade-db}` (`docker/volume.yaml`) e template de variáveis `docker/envs.example`.
+* **Docker — Stack Local de Dados (`docker/` — 15 arquivos versionados, uma preocupação por arquivo)**:
+  * **Rede e Volumes**: rede compartilhada `sofia-network` (`docker/network.yaml`), volumes persistentes no host sob `volumes/{redis,kafka,arcade-db,rustfs,openbao}` (`docker/volume.yaml`) e template de variáveis `docker/envs.example`.
   * **Redis (`sofia-redis`)**: `redis:7.4.2-alpine` em modo Single-Instance persistente (AOF+RDB em `/data/redis`, `maxmemory 256mb` / `allkeys-lru`, `protected-mode yes`, ACL com `user default off` e usuário de aplicação restrito, `read_only: true`, UID:GID `999:1000`).
   * **Apache Kafka (`sofia-kafka`)**: `apache/kafka:3.9.0` em modo KRaft Single-Node Combined sem ZooKeeper (`INTERNAL :9092`, `CONTROLLER :9093` estritamente interno, `EXTERNAL 127.0.0.1:9094`, `auto.create.topics.enable=false`, `KAFKA_HEAP_SIZE=512m`, `read_only: true`, UID:GID `1000:1000`).
   * **ArcadeDB (`sofia-arcade-db`)**: `arcadedata/arcadedb:25.3.1` em modo Single-Instance Multi-Model (`127.0.0.1:2480` HTTP/Studio, `127.0.0.1:2424` Binary, `-Xms512m -Xmx1g`, plugins extras desabilitados para evitar colisão com Redis `:6379` e PostgreSQL `:5432`/`5434`, `read_only: true`, UID:GID `1000:1000`).
-* **Kubernetes — Base Mínima (`kubernetes/` — 8 arquivos)**: manifests Kustomize com um recurso por arquivo (`Namespace` `sofia`, `ServiceAccount` `sofia-sa` com `automountServiceAccountToken: false`, `ConfigMap`, `Secret` placeholder, `Deployment` `sofia-api:[[IMAGE_TAG]]` não-root `1000:1000` com `readOnlyRootFilesystem: true` e probes em `/api/v1/health`, `Service` `ClusterIP 80 -> 8000`, `NetworkPolicy` restritiva para `ingress-nginx` na porta `8000/tcp` e egresso apenas para `kube-dns` na porta `53`, e `kustomization.yaml`). Sem workloads de Redis/Kafka/ArcadeDB nesta etapa.
+  * **RustFS (`sofia-rustfs`)**: `rustfs/rustfs:1.0.7` em modo Single-Node / Single-Pool (SNSD) compatível com S3 (`127.0.0.1:9000` S3 API `/health`, `127.0.0.1:9001` Web Console — nunca expor na borda, região `us-east-1`, credenciais obrigatórias via `docker/envs.local` sem fallback padrão e sem `/` em `RUSTFS_ACCESS_KEY`, `read_only: true`, `cap_drop: [ALL]`, UID:GID `10001:10001`).
+  * **OpenBao (`sofia-openbao`)**: `quay.io/openbao/openbao:2.5.1` em modo Single-Node Integrated Raft + Static Auto-Unseal (`127.0.0.1:8200` HTTP API/UI em loopback local, porta Raft `:8201` estritamente interna, chave estática de 32 bytes em `docker/secrets/unseal-key.txt` montada `:ro`, auditoria declarativa em `stdout` com `hmac_accessor=true` e `log_raw=false`, self-initialization declarativa criando `kv` v2 em `secret/`, políticas ACL `app-read` e `local-admin` com `deny` em `sys/raw/*`, auth `userpass` e usuário inicial `sofia-admin`, healthcheck sealed-safe `bao status` aceitando códigos `0` e `2`, `read_only: true`, `cap_drop: [ALL]`, sem `IPC_LOCK`/`disable_mlock`, UID:GID `100:1000`).
+* **Kubernetes — Base Mínima (`kubernetes/` — 8 arquivos)**: manifests Kustomize com um recurso por arquivo (`Namespace` `sofia`, `ServiceAccount` `sofia-sa` com `automountServiceAccountToken: false`, `ConfigMap`, `Secret` placeholder, `Deployment` `sofia-api:[[IMAGE_TAG]]` não-root `1000:1000` com `readOnlyRootFilesystem: true` e probes em `/api/v1/health`, `Service` `ClusterIP 80 -> 8000`, `NetworkPolicy` restritiva para `ingress-nginx` na porta `8000/tcp` e egresso apenas para `kube-dns` na porta `53`, e `kustomization.yaml`). Sem workloads de Redis/Kafka/ArcadeDB/RustFS/OpenBao nesta etapa.
 * **Terraform & Terragrunt — Base Mínima Local-Only (`terraform/` — 19 arquivos)**: configuração estritamente local sem provedores de nuvem (`hashicorp/kubernetes ~> 2.30`), backend de estado local em `terraform/.state/`, ambiente `dev` (`terraform/environment/dev/terragrunt.hcl` apontando para o namespace `sofia-dev` via `~/.kube/config`) e submódulo `terraform/modules/kubernetes/`.
 
 ### Pré-requisitos Obrigatórios de Segurança (Docker)
 
-Antes da primeira execução do Docker Compose, pré-crie os diretórios de volumes com `chmod 700` e `chown` não-root (evitando criação automática `0755 root:root`), além dos arquivos locais de ambiente e ACL:
+Antes da primeira execução do Docker Compose, pré-crie os diretórios de volumes com `chmod 700` e `chown` não-root (evitando criação automática `0755 root:root`), além dos arquivos locais de ambiente, ACL do Redis e chave estática do OpenBao:
 
 ```bash
-# Volumes persistentes (Redis 999:1000; Kafka e ArcadeDB 1000:1000)
+# Volumes persistentes (Redis 999:1000; Kafka e ArcadeDB 1000:1000; RustFS 10001:10001; OpenBao 100:1000)
 mkdir -p volumes/redis/data/redis volumes/redis/backups
 chmod 700 volumes/redis volumes/redis/data volumes/redis/data/redis volumes/redis/backups
 chown -R 999:1000 volumes/redis
@@ -53,20 +55,30 @@ mkdir -p volumes/arcade-db/databases volumes/arcade-db/config volumes/arcade-db/
 chmod 700 volumes/arcade-db volumes/arcade-db/databases volumes/arcade-db/config volumes/arcade-db/backups
 chown -R 1000:1000 volumes/arcade-db
 
-# Variáveis locais e ACL do Redis (substitua todos os [[REPLACE_WITH_...]])
+mkdir -p volumes/rustfs/data
+chmod 700 volumes/rustfs volumes/rustfs/data
+sudo chown -R 10001:10001 volumes/rustfs
+
+mkdir -p volumes/openbao/data
+chmod 700 volumes/openbao volumes/openbao/data
+sudo chown -R 100:1000 volumes/openbao
+
+# Variáveis locais, ACL do Redis e chave estática de 32 bytes do OpenBao (substitua todos os [[REPLACE_WITH_...]])
 cp docker/envs.example docker/envs.local && chmod 600 docker/envs.local
 mkdir -p docker/secrets && chmod 700 docker/secrets
 cp docker/redis/users.acl.example docker/secrets/redis-users.acl
 chmod 400 docker/secrets/redis-users.acl && chown 999:1000 docker/secrets/redis-users.acl
+openssl rand -out docker/secrets/unseal-key.txt 32
+chmod 400 docker/secrets/unseal-key.txt && sudo chown 100:1000 docker/secrets/unseal-key.txt
 ```
 
 ### Comandos Makefile e Docker Compose v2 (Raiz do Repositório)
 
 O [`makefile`](makefile) na raiz disponibiliza atalhos prontos para operar o stack local de dados com validação prévia dos pré-requisitos:
 
-* `make infra-check` — valida a existência de `docker/envs.local`, `docker/secrets/redis-users.acl` e todos os subdiretórios sob `volumes/{redis,kafka,arcade-db}`, orientando `chmod 700` e `chown` não-root caso falte algum item;
-* `make infra-config` — validação estática da configuração mesclada do Docker Compose (`config >/dev/null`);
-* `make infra-up` — executa `infra-check`, sobe Redis, Kafka e ArcadeDB (`up -d`) e exibe `ps`;
+* `make infra-check` — valida a existência de `docker/envs.local`, `docker/secrets/redis-users.acl`, `docker/secrets/unseal-key.txt` e todos os subdiretórios sob `volumes/{redis,kafka,arcade-db,rustfs,openbao}`, orientando `chmod 700`/`400` e `chown` não-root caso falte algum item;
+* `make infra-config` — validação estática da configuração mesclada do Docker Compose (`config >/dev/null`) para todos os cinco serviços;
+* `make infra-up` — executa `infra-check`, sobe Redis, Kafka, ArcadeDB, RustFS e OpenBao (`up -d`) e exibe `ps`;
 * `make infra-down` — para e remove os containers do stack (`down`, preservando os volumes);
 * `make infra-ps` — exibe o status dos containers do stack (`ps`);
 * `make infra-logs` — acompanha os logs em tempo real (`logs -f --tail=100`).
@@ -81,6 +93,8 @@ docker compose \
   -f docker/redis.yaml \
   -f docker/kafka.yaml \
   -f docker/arcade-db.yaml \
+  -f docker/rustfs.yaml \
+  -f docker/openbao.yaml \
   --env-file docker/envs.local config
 
 # Subir a stack local de dados
@@ -90,6 +104,8 @@ docker compose \
   -f docker/redis.yaml \
   -f docker/kafka.yaml \
   -f docker/arcade-db.yaml \
+  -f docker/rustfs.yaml \
+  -f docker/openbao.yaml \
   --env-file docker/envs.local up -d
 ```
 
@@ -103,11 +119,15 @@ docker compose \
 | `sofia-kafka` (`EXTERNAL`) | `127.0.0.1` | `9094` | `9094` | Loopback / Clientes no host |
 | `sofia-arcade-db` (HTTP/Studio) | `127.0.0.1` | `2480` | `2480` | Loopback / HTTP (`/api/v1/ready`) |
 | `sofia-arcade-db` (Binary) | `127.0.0.1` | `2424` | `2424` | Loopback / Binary |
+| `sofia-rustfs` (S3 API) | `127.0.0.1` | `9000` | `9000` | Loopback / S3 API (`/health`) |
+| `sofia-rustfs` (Web Console) | `127.0.0.1` | `9001` | `9001` | Loopback / Web Console (nunca expor na borda) |
+| `sofia-openbao` (HTTP API/UI) | `127.0.0.1` | `8200` | `8200` | Loopback / HTTP API & UI (`tls_disable = true` dev local) |
+| `sofia-openbao` (Raft Cluster) | Interno | — | `8201` | Cluster Raft interno (jamais publicada) |
 | `postgres_node_auth_a` | Host | `5434` | `5432` | PostgreSQL local (`accounts`) |
 | `sofia` (API / K8s) | Cluster | `80` (Svc) | `8000` | `ClusterIP` (`/api/v1/health`) |
 | `sofia-app-docs` (MkDocs) | Host | `8030` | `8000` | Documentação local |
 
-> **Exclusões configuradas no [`.gitignore`](.gitignore)**: as 14 regras de proteção para infraestrutura local já estão ativas no `.gitignore` (`volumes/`, `docker/envs.local`, `docker/secrets/`, `appendonlydir/`, `*.jks`, `*.p12`, `*kafka-jaas*`, `*kafka-credentials*`, `*.tfstate`, `*.tfstate.*`, `.terraform/`, `.terragrunt-cache/`, `terraform/.state/` e `*.tfvars`), impedindo o versionamento acidental de dados locais, credenciais, keystores e estado Terraform/Terragrunt.
+> **Exclusões configuradas no [`.gitignore`](.gitignore)**: as 18 regras de proteção para infraestrutura local já estão ativas no `.gitignore` (`volumes/`, `docker/envs.local`, `docker/secrets/`, `appendonlydir/`, `*.jks`, `*.p12`, `*kafka-jaas*`, `*kafka-credentials*`, `*rustfs-credentials*`, `*unseal*`, `*root-token*`, `.bao-token`, `*.tfstate`, `*.tfstate.*`, `.terraform/`, `.terragrunt-cache/`, `terraform/.state/` e `*.tfvars`), impedindo o versionamento acidental de dados locais, credenciais, keystores, chaves de unseal/tokens e estado Terraform/Terragrunt.
 
 Para detalhes completos de arquitetura, manifests Kubernetes, módulos Terragrunt/Terraform e validação, consulte [Documentação de Infraestrutura Local](Documentation/config/docs/infrastructure/local-infrastructure.md).
 

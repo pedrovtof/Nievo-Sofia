@@ -4,8 +4,8 @@
 
 This document describes the declarative local infrastructure baseline for the **Sofia** platform across three modular layers:
 
-1. **Docker Local Data Stack ([`docker/`](../../../../docker/))**: Modular, one-concern-per-file Compose v2 stack providing persistent local **Redis**, **Apache Kafka (KRaft)**, and **ArcadeDB** services on a shared bridge network (`sofia-network`), bound strictly to host loopback (`127.0.0.1`) with hardened non-root containers and host-backed persistent volumes.
-2. **Kubernetes Minimal Baseline ([`kubernetes/`](../../../../kubernetes/))**: Declarative, one-resource-per-file Kustomize baseline for the stateless `sofia` API workload with non-root security context, read-only root filesystem, `/api/v1/health` probes, and default-deny least-privilege `NetworkPolicy` (intentionally excluding Redis, Kafka, and ArcadeDB workloads for now).
+1. **Docker Local Data Stack ([`docker/`](../../../../docker/))**: Modular, one-concern-per-file Compose v2 stack providing persistent local **Redis**, **Apache Kafka (KRaft)**, **ArcadeDB**, **RustFS (S3)**, and **OpenBao (Secrets)** services on a shared bridge network (`sofia-network`), bound strictly to host loopback (`127.0.0.1`) with hardened non-root containers and host-backed persistent volumes.
+2. **Kubernetes Minimal Baseline ([`kubernetes/`](../../../../kubernetes/))**: Declarative, one-resource-per-file Kustomize baseline for the stateless `sofia` API workload with non-root security context, read-only root filesystem, `/api/v1/health` probes, and default-deny least-privilege `NetworkPolicy` (intentionally excluding Redis, Kafka, ArcadeDB, RustFS, and OpenBao workloads for now).
 3. **Terraform & Terragrunt Local-Only Baseline ([`terraform/`](../../../../terraform/))**: Strictly local Infrastructure as Code using only the `hashicorp/kubernetes` provider (`~> 2.30`) and a local Terraform state backend targeting local Kubernetes clusters (`kind`, `minikube`, `k3d`, `docker-desktop`, `rancher-desktop`, or `microk8s`) with zero cloud dependencies.
 
 > **Security Principle**: All version-controlled environment templates, ACL templates, Kubernetes Secrets, and Terraform secret variables contain **placeholders only** (`[[REPLACE_WITH_...]]`). Never commit local secret files, `.env*` files, `volumes/` data directories, or Terraform state files to Git.
@@ -24,15 +24,26 @@ flowchart LR
         redis[("sofia-redis (redis:7.4.2-alpine)")]
         kafka[["sofia-kafka (apache/kafka:3.9.0 KRaft)"]]
         arcade[("sofia-arcade-db (arcadedb:25.3.1)")]
+        rustfs[("sofia-rustfs (rustfs:1.0.7 SNSD)")]
+        openbao[["sofia-openbao (openbao:2.5.1 Raft)"]]
         kafka_ctrl["KRaft Controller Quorum (9093 Internal Only)"]
+        openbao_raft["OpenBao Raft Cluster (8201 Internal Only)"]
 
         kafka --- kafka_ctrl
+        openbao --- openbao_raft
     end
 
     subgraph HostVolumes ["Host Persistent Volumes (chmod 700, Non-Root)"]
         vol_redis[("volumes/redis (999:1000)")]
         vol_kafka[("volumes/kafka (1000:1000)")]
         vol_arcade[("volumes/arcade-db (1000:1000)")]
+        vol_rustfs[("volumes/rustfs (10001:10001)")]
+        vol_openbao[("volumes/openbao (100:1000)")]
+    end
+
+    subgraph HostSecrets ["Host Runtime Secrets (docker/secrets, chmod 700)"]
+        sec_redis["redis-users.acl (400, 999:1000, :ro)"]
+        sec_unseal["unseal-key.txt (400, 100:1000, :ro)"]
     end
 
     subgraph K8sStack ["Local Kubernetes Baseline (Kustomize / Terragrunt)"]
@@ -51,25 +62,32 @@ flowchart LR
     dev -->|"127.0.0.1:6379 (ACL)"| redis
     dev -->|"127.0.0.1:9094 (EXTERNAL)"| kafka
     dev -->|"127.0.0.1:2480 (HTTP) / 2424 (Binary)"| arcade
+    dev -->|"127.0.0.1:9000 (S3 API) / 9001 (Console)"| rustfs
+    dev -->|"127.0.0.1:8200 (HTTP API / UI)"| openbao
 
     redis --> vol_redis
     kafka --> vol_kafka
     arcade --> vol_arcade
+    rustfs --> vol_rustfs
+    openbao --> vol_openbao
+
+    sec_redis -.->|"ACL (:ro)"| redis
+    sec_unseal -.->|"Static Seal Key (:ro)"| openbao
 ```
 
 ---
 
 ## 3. Docker Local Data Stack (`docker/`)
 
-The local Docker layer follows a strict **one concern per file** structure (10 files total) under [`docker/`](../../../../docker/) using Compose project name `sofia`:
+The local Docker layer follows a strict **one concern per file** structure (15 version-controlled files total) under [`docker/`](../../../../docker/) using Compose project name `sofia`:
 
 - **Shared Network ([`docker/network.yaml`](../../../../docker/network.yaml))**: Declares the `sofia-network` bridge network shared by all local data services.
-- **Host-Backed Persistent Volumes ([`docker/volume.yaml`](../../../../docker/volume.yaml))**: Declares six bind-mounted named volumes rooted under `${PROJECT_ROOT}/volumes/{redis,kafka,arcade-db}`.
+- **Host-Backed Persistent Volumes ([`docker/volume.yaml`](../../../../docker/volume.yaml))**: Declares eight bind-mounted named volumes rooted under `${PROJECT_ROOT}/volumes/{redis,kafka,arcade-db,rustfs,openbao}`.
 - **Environment Template ([`docker/envs.example`](../../../../docker/envs.example))**: Placeholder-only variable template copied locally to `docker/envs.local`.
 
 ### 3.1 Mandatory Host Pre-Creation & Security Prerequisites
 
-Before starting Docker Compose for the first time, you **must** pre-create all persistent volume directories with `chmod 700` permissions and matching non-root `chown` ownership, and prepare the local env and Redis ACL files. This prevents Docker from auto-creating world-traversable `0755 root:root` directories that break non-root containers.
+Before starting Docker Compose for the first time, you **must** pre-create all persistent volume directories with `chmod 700` permissions and matching non-root `chown` ownership, and prepare the local environment file, Redis ACL file, and OpenBao 32-byte static seal key. This prevents Docker from auto-creating world-traversable `0755 root:root` directories that break non-root containers.
 
 Run the following commands from the repository root:
 
@@ -89,15 +107,31 @@ mkdir -p volumes/arcade-db/databases volumes/arcade-db/config volumes/arcade-db/
 chmod 700 volumes/arcade-db volumes/arcade-db/databases volumes/arcade-db/config volumes/arcade-db/backups
 chown -R 1000:1000 volumes/arcade-db
 
-# 4. Local environment file (replace every [[REPLACE_WITH_...]] placeholder)
+# 4. Persistent volumes — RustFS (rustfs/rustfs:1.0.7 -> UID:GID 10001:10001)
+mkdir -p volumes/rustfs/data
+chmod 700 volumes/rustfs volumes/rustfs/data
+sudo chown -R 10001:10001 volumes/rustfs
+
+# 5. Persistent volumes — OpenBao (quay.io/openbao/openbao:2.5.1 -> UID:GID 100:1000)
+mkdir -p volumes/openbao/data
+chmod 700 volumes/openbao volumes/openbao/data
+sudo chown -R 100:1000 volumes/openbao
+
+# 6. Local environment file (replace every [[REPLACE_WITH_...]] placeholder)
 cp docker/envs.example docker/envs.local
 chmod 600 docker/envs.local
 
-# 5. Local Redis ACL file (replace every [[REPLACE_WITH_...]] placeholder to match docker/envs.local)
+# 7. Local Redis ACL file (replace every [[REPLACE_WITH_...]] placeholder to match docker/envs.local)
 mkdir -p docker/secrets && chmod 700 docker/secrets
 cp docker/redis/users.acl.example docker/secrets/redis-users.acl
 chmod 400 docker/secrets/redis-users.acl
 chown 999:1000 docker/secrets/redis-users.acl
+
+# 8. Local OpenBao 32-byte static seal key (UID:GID 100:1000)
+mkdir -p docker/secrets && chmod 700 docker/secrets
+openssl rand -out docker/secrets/unseal-key.txt 32
+chmod 400 docker/secrets/unseal-key.txt
+sudo chown 100:1000 docker/secrets/unseal-key.txt
 ```
 
 To generate a valid 22-character URL-safe base64 UUID for `KAFKA_CLUSTER_ID` in `docker/envs.local`:
@@ -129,6 +163,45 @@ python3 -c 'import uuid, base64; print(base64.urlsafe_b64encode(uuid.uuid4().byt
 - **Hardening**: Non-root `user: "1000:1000"`, `read_only: true`, `no-new-privileges:true`, `cap_drop: [ALL]`, `tmpfs` for `/tmp` and `/home/arcadedb/log` (`mode=0750`), root password supplied via `ARCADEDB_ROOT_PASSWORD`, and loopback-only bindings for HTTP/Web Studio (`2480`) and Binary (`2424`).
 - **Healthcheck & Resources**: `curl -fsS http://127.0.0.1:2480/api/v1/ready`; JVM memory `-Xms512m -Xmx1g` (`ARCADEDB_JVM_MEMORY`), container limits `1.00 CPU / 2G RAM`, reservations `0.25 CPU / 512M RAM`, `stop_grace_period: 60s`.
 
+#### RustFS (`sofia-rustfs`)
+- **Files**: [`docker/rustfs.yaml`](../../../../docker/rustfs.yaml)
+- **Image & Topology**: `rustfs/rustfs:1.0.7` (`RUSTFS_TAG`) in declarative Single-Node / Single-Pool (SNSD) S3-compatible object storage mode (`RUSTFS_VOLUMES=/data`, `RUSTFS_REGION=us-east-1`, path-style addressing, volume `sofia-rustfs-data` bound to `volumes/rustfs/data:/data`).
+- **Ports & Access Policy**: S3 API on `127.0.0.1:9000` (`RUSTFS_API_HOST_PORT`) and Web Console on `127.0.0.1:9001` (`RUSTFS_CONSOLE_HOST_PORT`, `RUSTFS_CONSOLE_ENABLE=true`). Never expose the Web Console (`:9001`) at the network edge or on public reverse proxies.
+- **Credentials & Hardening**: Buckets remain private and authenticated by default; `RUSTFS_ACCESS_KEY` and `RUSTFS_SECRET_KEY` must be supplied strictly via gitignored `docker/envs.local` with **no default fallback** (never use `rustfsadmin`/`minioadmin` and avoid `/` in `RUSTFS_ACCESS_KEY` to keep AWS Signature v4 signing valid). Container runs non-root `user: "10001:10001"`, `read_only: true`, `no-new-privileges:true`, `cap_drop: [ALL]`, `tmpfs` for `/tmp` and `/logs` (`mode=0750`), and zero `docker.sock` mount.
+- **Healthcheck & Resources**: `curl -fsS http://127.0.0.1:9000/health` (`RUSTFS_HEALTH_ENDPOINT_ENABLE=true`); container limits `1.00 CPU / 1G RAM`, reservations `0.25 CPU / 256M RAM`, `stop_grace_period: 60s`.
+
+#### OpenBao (`sofia-openbao`)
+- **Files**: [`docker/openbao.yaml`](../../../../docker/openbao.yaml), [`docker/openbao/config.hcl`](../../../../docker/openbao/config.hcl), [`docker/openbao/policies/app-read.hcl`](../../../../docker/openbao/policies/app-read.hcl), [`docker/openbao/policies/local-admin.hcl`](../../../../docker/openbao/policies/local-admin.hcl)
+- **Image & Topology**: `quay.io/openbao/openbao:2.5.1` (`OPENBAO_TAG`, supporting declarative `audit`, `seal "static"`, `initialize` self-bootstrapping, and the v2.5.1 auto-unseal fix) in declarative Single-Node Integrated Raft mode (`storage "raft"` at `/openbao/data`, `node_id = "sofia-openbao-1"`, volume `sofia-openbao-data` bound to `volumes/openbao/data:/openbao/data`) with static auto-unseal (`seal "static"` reading the 32-byte key from read-only `/openbao/secrets/unseal-key` mapped from `docker/secrets/unseal-key.txt`; `BAO_STATIC_SEAL_KEY` is reserved in `docker/envs.example` for optional `env://` migration).
+- **Ports & Endpoint Protection**: HTTP API and Web UI (`ui = true`, `unauthenticated_metrics_access = false`) bound strictly to `127.0.0.1:8200` (`OPENBAO_HOST_PORT`) with `tls_disable = true` exclusively for local loopback development. Raft cluster port `8201/tcp` (`cluster_addr = "http://sofia-openbao:8201"`) remains strictly internal and is never published to the host. When fronted by a reverse proxy outside local loopback, enable TLS (`tls_disable = false`) and block `/v1/sys/init*`, `/v1/sys/unseal*`, `/v1/sys/seal*`, `/v1/sys/step-down*`, `/v1/sys/raw*`, `/v1/sys/pprof*`, `/v1/sys/monitor*`, `/v1/sys/host-info*`, `/v1/sys/config/state*`, and `/v1/sys/metrics*` at the edge.
+- **Declarative Audit & Self-Initialization**:
+  - Top-level `audit "file" "stdout"` remains active on every startup and SIGHUP reload with `hmac_accessor = "true"` and `log_raw = "false"`, preventing plaintext secret exposure in logs; `raw_storage_endpoint = false`.
+  - First-boot `initialize` blocks execute deterministically in alphabetical order (`step_01_secrets` -> `step_02_policies` -> `step_03_auth`): mounts `kv` v2 at `secret/`, registers ACL policies `app-read` (read-only access under `secret/data/sofia/*` and metadata read/list under `secret/metadata/sofia/*`) and `local-admin` (least-privilege local administration with explicit `deny` on `sys/raw/*`), enables `userpass`, and creates the initial `sofia-admin` user (policies `default`, `local-admin`) using `OPENBAO_INITIAL_ADMIN_PASSWORD` (`eval_source = "env"`, `require_present = true`) so operators are never locked out after OpenBao revokes the transient bootstrap root token.
+- **Hardening**: Non-root `user: "100:1000"`, `read_only: true`, `no-new-privileges:true`, `cap_drop: [ALL]`, `tmpfs` for `/tmp` (`mode=0750`), read-only mounts for `config.hcl`, `policies/`, and `unseal-key.txt`, zero `IPC_LOCK`, zero `disable_mlock` (removed in OpenBao v2.0.0+), and zero `docker.sock` mount.
+- **Healthcheck & Resources**: Sealed-safe native `bao status` healthcheck accepting exit codes `0` (initialized and unsealed) and `2` (sealed); container limits `0.50 CPU / 512M RAM`, reservations `0.10 CPU / 128M RAM`, `stop_grace_period: 60s`.
+
+The decision flow below summarizes OpenBao's declarative startup, self-initialization, and sealed-safe healthcheck gates:
+
+```mermaid
+flowchart TD
+    start_bao(["Start: sofia-openbao Startup"]) --> load_cfg["Load /openbao/config/config.hcl (:ro) and Audit stdout (HMAC)"]
+    load_cfg --> check_key{"Static Seal Key Present (/openbao/secrets/unseal-key)?"}
+    check_key -->|"No"| fail_key(["End: Startup Failed (Missing Seal Key)"])
+    check_key -->|"Yes (32-byte key)"| check_raft{"Raft Storage /openbao/data Empty?"}
+    check_raft -->|"No (Existing Data)"| auto_unseal["Run seal static Auto-Unseal"]
+    check_raft -->|"Yes (First Boot)"| check_pwd{"OPENBAO_INITIAL_ADMIN_PASSWORD Set?"}
+    check_pwd -->|"No (require_present = true)"| fail_init(["End: Self-Init Failed (Fail-Closed)"])
+    check_pwd -->|"Yes"| step1["step_01_secrets: Mount kv v2 at secret/"]
+    step1 --> step2["step_02_policies: Create ACLs app-read and local-admin (deny sys/raw/*)"]
+    step2 --> step3["step_03_auth: Enable userpass and Create sofia-admin"]
+    step3 --> revoke_root["Revoke Transient Bootstrap Root Token"]
+    revoke_root --> health_check{"bao status Exit Code"}
+    auto_unseal --> health_check
+    health_check -->|"Exit Code == 0 (Initialized and Unsealed)"| ready(["End: Healthy and Active (127.0.0.1:8200)"])
+    health_check -->|"Exit Code == 2 (Sealed)"| sealed(["End: Healthy Container (Sealed State Accepted)"])
+    health_check -->|"Other Exit Code"| unhealthy(["End: Unhealthy Container"])
+```
+
 ### 3.3 Multi-File Docker Compose v2 Commands
 
 Run all commands from the repository root using Docker Compose v2:
@@ -141,15 +214,19 @@ docker compose \
   -f docker/redis.yaml \
   -f docker/kafka.yaml \
   -f docker/arcade-db.yaml \
+  -f docker/rustfs.yaml \
+  -f docker/openbao.yaml \
   --env-file docker/envs.local config
 
-# Start the full local data stack (Redis + Kafka + ArcadeDB)
+# Start the full local data stack (Redis + Kafka + ArcadeDB + RustFS + OpenBao)
 docker compose \
   -f docker/network.yaml \
   -f docker/volume.yaml \
   -f docker/redis.yaml \
   -f docker/kafka.yaml \
   -f docker/arcade-db.yaml \
+  -f docker/rustfs.yaml \
+  -f docker/openbao.yaml \
   --env-file docker/envs.local up -d
 
 # Stop containers (preserves host-backed persistent volumes under volumes/)
@@ -159,10 +236,12 @@ docker compose \
   -f docker/redis.yaml \
   -f docker/kafka.yaml \
   -f docker/arcade-db.yaml \
+  -f docker/rustfs.yaml \
+  -f docker/openbao.yaml \
   --env-file docker/envs.local down
 ```
 
-> **Selective Startup**: Because each service is isolated in its own file, you can start a single service by combining `docker/network.yaml` and `docker/volume.yaml` with only the desired service file (for example, `-f docker/redis.yaml`).
+> **Selective Startup**: Because each service is isolated in its own file, you can start a single service by combining `docker/network.yaml` and `docker/volume.yaml` with only the desired service file (for example, `-f docker/rustfs.yaml` or `-f docker/openbao.yaml`).
 
 ### 3.4 Makefile Shortcuts ([`makefile`](../../../../makefile))
 
@@ -170,11 +249,11 @@ For day-to-day workflows from the repository root, the root [`makefile`](../../.
 
 | Target | Behavior |
 | :--- | :--- |
-| `make infra-check` | Verifies that `docker/envs.local`, `docker/secrets/redis-users.acl`, and every persistent volume directory under `volumes/{redis/data/redis,redis/backups,kafka/data,arcade-db/{databases,config,backups}}` exist; aborts with exact `chmod 700` and non-root `chown` (`999:1000` Redis, `1000:1000` Kafka & ArcadeDB) commands if anything is missing. |
-| `make infra-config` | Runs read-only Compose v2 validation (`docker compose ... config >/dev/null`), falling back to `docker/envs.example` when `docker/envs.local` is not yet present. |
-| `make infra-up` | Executes `infra-check`, starts Redis, Kafka, and ArcadeDB (`up -d`), and prints container status (`ps`). |
+| `make infra-check` | Verifies that `docker/envs.local`, `docker/secrets/redis-users.acl`, `docker/secrets/unseal-key.txt`, and every persistent volume directory under `volumes/{redis/data/redis,redis/backups,kafka/data,arcade-db/{databases,config,backups},rustfs/data,openbao/data}` exist; aborts with exact `chmod 700`/`400` and non-root `chown` (`999:1000` Redis, `1000:1000` Kafka & ArcadeDB, `10001:10001` RustFS, `100:1000` OpenBao) commands if anything is missing. |
+| `make infra-config` | Runs read-only Compose v2 validation (`docker compose ... config >/dev/null`) across all five services, falling back to `docker/envs.example` when `docker/envs.local` is not yet present. |
+| `make infra-up` | Executes `infra-check`, starts Redis, Kafka, ArcadeDB, RustFS, and OpenBao (`up -d`), and prints container status (`ps`). |
 | `make infra-down` | Stops and removes the stack containers (`down`) while preserving host-backed volumes under `volumes/`. |
-| `make infra-ps` | Displays the current status of the local Redis, Kafka, and ArcadeDB containers (`ps`). |
+| `make infra-ps` | Displays the current status of the local Redis, Kafka, ArcadeDB, RustFS, and OpenBao containers (`ps`). |
 | `make infra-logs` | Streams live container logs (`logs -f --tail=100`). |
 
 ---
@@ -191,6 +270,10 @@ All local services are mapped to avoid host port collisions across the new `dock
 | `sofia-kafka` | [`docker/kafka.yaml`](../../../../docker/kafka.yaml) | `127.0.0.1` | `9094` | `9094` | Loopback / Kafka `EXTERNAL` | Overridable via `KAFKA_EXTERNAL_HOST_PORT` |
 | `sofia-arcade-db` | [`docker/arcade-db.yaml`](../../../../docker/arcade-db.yaml) | `127.0.0.1` | `2480` | `2480` | Loopback / HTTP & Web Studio | Overridable via `ARCADEDB_HTTP_PORT`; `/api/v1/ready` |
 | `sofia-arcade-db` | [`docker/arcade-db.yaml`](../../../../docker/arcade-db.yaml) | `127.0.0.1` | `2424` | `2424` | Loopback / Binary | Overridable via `ARCADEDB_BINARY_PORT` |
+| `sofia-rustfs` | [`docker/rustfs.yaml`](../../../../docker/rustfs.yaml) | `127.0.0.1` | `9000` | `9000` | Loopback / S3 API | Overridable via `RUSTFS_API_HOST_PORT`; `/health` |
+| `sofia-rustfs` | [`docker/rustfs.yaml`](../../../../docker/rustfs.yaml) | `127.0.0.1` | `9001` | `9001` | Loopback / Web Console | Overridable via `RUSTFS_CONSOLE_HOST_PORT`; never expose at edge |
+| `sofia-openbao` | [`docker/openbao.yaml`](../../../../docker/openbao.yaml) | `127.0.0.1` | `8200` | `8200` | Loopback / HTTP API & UI | Overridable via `OPENBAO_HOST_PORT`; dev loopback only (`tls_disable = true`) |
+| `sofia-openbao` | [`docker/openbao.yaml`](../../../../docker/openbao.yaml) | Internal | — | `8201` | Internal / Raft Cluster | Strictly internal (never published to host) |
 | `postgres_node_auth_a` | [`Code/Infra/auth/docker-compose.yml`](../../../../Code/Infra/auth/docker-compose.yml) | Host | `5434` | `5432` | Local / PostgreSQL | Pre-existing Auth service database (`accounts`) |
 | `sofia` (API / K8s) | [`kubernetes/service.yaml`](../../../../kubernetes/service.yaml) | Cluster | `80` (Service) | `8000` | `ClusterIP` / HTTP | Health & readiness probes at `/api/v1/health` |
 | `sofia-app-docs` | [`Documentation/docker-compose.yml`](../../../../Documentation/docker-compose.yml) | Host | `8030` | `8000` | Local / MkDocs Material | Local documentation server |
@@ -199,7 +282,7 @@ All local services are mapped to avoid host port collisions across the new `dock
 
 ## 5. Kubernetes Minimal Baseline (`kubernetes/`)
 
-The [`kubernetes/`](../../../../kubernetes/) directory provides a hardened, **one-resource-per-file** Kustomize baseline (8 files) for the stateless `sofia` application workload. Stateful data services (Redis, Kafka, ArcadeDB) are intentionally omitted from Kubernetes at this stage and remain in the local Docker stack.
+The [`kubernetes/`](../../../../kubernetes/) directory provides a hardened, **one-resource-per-file** Kustomize baseline (8 files) for the stateless `sofia` application workload. Stateful data and secrets services (Redis, Kafka, ArcadeDB, RustFS, OpenBao) are intentionally omitted from Kubernetes at this stage and remain in the local Docker stack.
 
 ### 5.1 Manifest Inventory
 
@@ -260,7 +343,7 @@ terragrunt plan
 
 ## 7. Configured `.gitignore` Security Exclusions
 
-All 14 local infrastructure security exclusions are **configured and active** in the root [`.gitignore`](../../../../.gitignore) so persistent data, runtime credentials, Kafka keystores, and Terraform/Terragrunt state are never tracked by Git:
+All 18 local infrastructure security exclusions are **configured and active** in the root [`.gitignore`](../../../../.gitignore) so persistent data, runtime credentials, Kafka keystores, RustFS credentials, OpenBao seal keys/tokens, and Terraform/Terragrunt state are never tracked by Git:
 
 ```gitignore
 # Local persistent volumes and Docker runtime secrets
@@ -274,6 +357,12 @@ appendonlydir/
 *.p12
 *kafka-jaas*
 *kafka-credentials*
+
+# RustFS and OpenBao local credentials, seal keys, and tokens
+*rustfs-credentials*
+*unseal*
+*root-token*
+.bao-token
 
 # Terraform and Terragrunt local state, caches, and variable overrides
 *.tfstate
@@ -292,7 +381,7 @@ terraform/.state/
 - [`makefile`](../../../../makefile)
 - [`.gitignore`](../../../../.gitignore)
 
-### Docker (`docker/` — 10 files)
+### Docker (`docker/` — 15 files)
 - [`docker/network.yaml`](../../../../docker/network.yaml)
 - [`docker/volume.yaml`](../../../../docker/volume.yaml)
 - [`docker/envs.example`](../../../../docker/envs.example)
@@ -303,6 +392,11 @@ terraform/.state/
 - [`docker/kafka/server.properties`](../../../../docker/kafka/server.properties)
 - [`docker/arcade-db.yaml`](../../../../docker/arcade-db.yaml)
 - [`docker/arcade-db/server-groups.json`](../../../../docker/arcade-db/server-groups.json)
+- [`docker/rustfs.yaml`](../../../../docker/rustfs.yaml)
+- [`docker/openbao.yaml`](../../../../docker/openbao.yaml)
+- [`docker/openbao/config.hcl`](../../../../docker/openbao/config.hcl)
+- [`docker/openbao/policies/app-read.hcl`](../../../../docker/openbao/policies/app-read.hcl)
+- [`docker/openbao/policies/local-admin.hcl`](../../../../docker/openbao/policies/local-admin.hcl)
 
 ### Kubernetes (`kubernetes/` — 8 files)
 - [`kubernetes/namespace.yaml`](../../../../kubernetes/namespace.yaml)

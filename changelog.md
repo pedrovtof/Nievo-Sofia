@@ -24,6 +24,16 @@ YYYY-MM-DD - [TYPE] - [GENERAL-DESCRIPTION]
 
 ### Changelog
 
+2026-12-31 - [NEW] - Adição dos serviços RustFS e OpenBao à stack Docker local e sincronização da documentação de infraestrutura
+
+Detalhes:
+
+- Criação dos manifestos Docker declarativos para RustFS (docker/rustfs.yaml em rustfs/rustfs:1.0.7 SNSD não-root 10001:10001 com API S3 em 127.0.0.1:9000 e Console em 127.0.0.1:9001, read_only e healthcheck /health) e OpenBao (docker/openbao.yaml em quay.io/openbao/openbao:2.5.1 Integrated Raft não-root 100:1000 em 127.0.0.1:8200, docker/openbao/config.hcl com seal static, auditoria stdout HMAC e bootstrap declarativo initialize de KV-v2, policies app-read.hcl/local-admin.hcl e auth userpass) - Pedro Victor - 2026-12-31 - #21 - PENDING
+- Atualização de docker/volume.yaml, docker/network.yaml, docker/envs.example, makefile (guarda infra-check para unseal-key.txt e volumes 0700 não-root de RustFS/OpenBao e targets infra-*) e .gitignore (exclusões de credenciais RustFS e chaves/tokens OpenBao) - Pedro Victor - 2026-12-31 - #21 - PENDING
+- Sincronização da documentação técnica em Documentation/config/docs/infrastructure/local-infrastructure.md (arquitetura Mermaid, decision flow do OpenBao, matriz de portas e pré-requisitos) e atualização do README.md - Pedro Victor - 2026-12-31 - #21 - PENDING
+
+---
+
 2026-12-30 - [CHG] - Adição de regras de segurança no .gitignore e targets make infra-* no makefile para a stack Docker local
 
 Detalhes:
