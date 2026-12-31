@@ -24,6 +24,14 @@ YYYY-MM-DD - [TYPE] - [GENERAL-DESCRIPTION]
 
 ### Changelog
 
+2026-12-31 - [CHG] - Remoção de arquivos legados de infraestrutura/Auth e separação dos marcadores de Front-end (mobile e web)
+
+Detalhes:
+
+- Remoção dos arquivos legados Code/Back-end/Auth/env-example.md, Code/Infra/index.md e Code/Front-end/index.md e criação dos marcadores de diretório Code/Front-end/mobile/index.md e Code/Front-end/web/index.md - Pedro Victor - 2026-12-31 - #21 - PENDING
+
+---
+
 2026-12-31 - [FIX] - Correção de Permission denied na inicialização do ArcadeDB (server.sh e /home/arcadedb/config)
 
 Detalhes:
