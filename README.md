@@ -84,7 +84,7 @@ O [`makefile`](makefile) na raiz disponibiliza atalhos prontos para operar o sta
 * `make infra-check` — valida a existência de `docker/envs.local`, `docker/secrets/redis-users.acl`, `docker/secrets/unseal-key.txt` e todos os subdiretórios sob `volumes/{postgres,redis,kafka,arcade-db,rustfs,openbao}`, orientando `chmod 700`/`400` e `chown` não-root (`70:70` PostgreSQL, `999:1000` Redis, `1000:1000` Kafka e ArcadeDB, `10001:10001` RustFS, `100:1000` OpenBao) caso falte algum item;
 * `make infra-config` — validação estática da configuração mesclada do Docker Compose (`config >/dev/null`) para todos os seis serviços;
 * `make infra-up` — executa `infra-check`, sobe PostgreSQL, Redis, Kafka, ArcadeDB, RustFS e OpenBao (`up -d`) e exibe `ps`;
-* `make infra-down` — para e remove os containers do stack (`down`, preservando os volumes);
+* `make infra-down` — para e remove os containers do stack (`down`) e limpa os dados persistidos em `volumes/` (com fallback `sudo` para diretórios `0700` de UIDs não-root), preservando toda a estrutura de pastas e permissões;
 * `make infra-ps` — exibe o status dos containers do stack (`ps`);
 * `make infra-logs` — acompanha os logs em tempo real (`logs -f --tail=100`).
 

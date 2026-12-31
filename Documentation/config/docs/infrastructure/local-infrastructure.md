@@ -271,7 +271,7 @@ For day-to-day workflows from the repository root, the root [`makefile`](../../.
 | `make infra-check` | Verifies that `docker/envs.local`, `docker/secrets/redis-users.acl`, `docker/secrets/unseal-key.txt`, and every persistent volume directory under `volumes/{postgres,redis/data/redis,redis/backups,kafka/data,arcade-db/{databases,config,backups},rustfs/data,openbao/data}` exist; aborts with exact `chmod 700`/`400` and non-root `chown` (`70:70` PostgreSQL, `999:1000` Redis, `1000:1000` Kafka & ArcadeDB, `10001:10001` RustFS, `100:1000` OpenBao) commands if anything is missing. |
 | `make infra-config` | Runs read-only Compose v2 validation (`docker compose ... config >/dev/null`) across all six services, falling back to `docker/envs.example` when `docker/envs.local` is not yet present. |
 | `make infra-up` | Executes `infra-check`, starts PostgreSQL, Redis, Kafka, ArcadeDB, RustFS, and OpenBao (`up -d`), and prints container status (`ps`). |
-| `make infra-down` | Stops and removes the stack containers (`down`) while preserving host-backed volumes under `volumes/`. |
+| `make infra-down` | Stops and removes the stack containers (`down`) and removes persisted runtime data under `volumes/` (using `sudo` fallback when required by `0700` non-root container UIDs) while preserving the pre-created directory structure and permissions. |
 | `make infra-ps` | Displays the current status of the local PostgreSQL, Redis, Kafka, ArcadeDB, RustFS, and OpenBao containers (`ps`). |
 | `make infra-logs` | Streams live container logs (`logs -f --tail=100`). |
 

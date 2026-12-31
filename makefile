@@ -7,6 +7,7 @@ LOCAL_INFRA_REDIS_ACL=docker/secrets/redis-users.acl
 LOCAL_INFRA_OPENBAO_UNSEAL_KEY=docker/secrets/unseal-key.txt
 LOCAL_INFRA_COMPOSE_FILES=-f docker/network.yaml -f docker/volume.yaml -f docker/postgres.yaml -f docker/redis.yaml -f docker/kafka.yaml -f docker/arcade-db.yaml -f docker/rustfs.yaml -f docker/openbao.yaml
 LOCAL_INFRA_COMPOSE=docker compose $(LOCAL_INFRA_COMPOSE_FILES) --env-file $(LOCAL_INFRA_ENV_FILE)
+LOCAL_INFRA_VOLUME_DATA_DIRS=volumes/postgres volumes/redis/data/redis volumes/redis/backups volumes/kafka/data volumes/arcade-db/databases volumes/arcade-db/config volumes/arcade-db/backups volumes/rustfs/data volumes/openbao/data
 
 DOCKER_TAG=xxxxxxxxx # https://generate-random.org/hashes md5 128 -> lower
 
@@ -117,10 +118,34 @@ infra-up: infra-check ## Start local PostgreSQL, Redis, Kafka, ArcadeDB, RustFS,
 	$(LOCAL_INFRA_COMPOSE) up -d
 	$(LOCAL_INFRA_COMPOSE) ps
 
-infra-down: ## Stop local PostgreSQL, Redis, Kafka, ArcadeDB, RustFS, and OpenBao services
+infra-down: ## Stop local PostgreSQL, Redis, Kafka, ArcadeDB, RustFS, and OpenBao services and clean volume data (preserving folder structure)
 	@env_file="$(LOCAL_INFRA_ENV_FILE)"; \
 	if [ ! -f "$$env_file" ]; then env_file="$(LOCAL_INFRA_ENV_EXAMPLE)"; fi; \
 	docker compose $(LOCAL_INFRA_COMPOSE_FILES) --env-file "$$env_file" down
+	@if [ -d "volumes" ]; then \
+		clean_script='set -e; \
+			for dir in $(LOCAL_INFRA_VOLUME_DATA_DIRS); do \
+				if [ -d "$$dir" ]; then find "$$dir" -mindepth 1 -delete; fi; \
+			done; \
+			find volumes ! -type d -delete'; \
+		if [ "$$(id -u)" -eq 0 ]; then \
+			sh -c "$$clean_script"; \
+		else \
+			need_sudo=0; \
+			for top in volumes/*; do \
+				if [ -e "$$top" ] && { [ ! -r "$$top" ] || [ ! -w "$$top" ] || [ ! -x "$$top" ]; }; then \
+					need_sudo=1; \
+					break; \
+				fi; \
+			done; \
+			if [ "$$need_sudo" -eq 0 ] && sh -c "$$clean_script" 2>/dev/null; then \
+				:; \
+			else \
+				sudo sh -c "$$clean_script"; \
+			fi; \
+		fi; \
+		echo "Cleaned persistent volume data under volumes/ (directory structure preserved)."; \
+	fi
 
 infra-ps: ## Show status of local PostgreSQL, Redis, Kafka, ArcadeDB, RustFS, and OpenBao services
 	@env_file="$(LOCAL_INFRA_ENV_FILE)"; \

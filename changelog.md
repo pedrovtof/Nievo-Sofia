@@ -24,6 +24,15 @@ YYYY-MM-DD - [TYPE] - [GENERAL-DESCRIPTION]
 
 ### Changelog
 
+2026-12-31 - [CHG] - Limpeza automática dos dados de volumes locais no target make infra-down preservando a estrutura de pastas
+
+Detalhes:
+
+- Atualização do target infra-down no makefile (com LOCAL_INFRA_VOLUME_DATA_DIRS e fallback sudo para diretórios 0700 de UIDs não-root) para remover os dados e artefatos de runtime antigos em volumes/ mantendo intacta toda a estrutura de diretórios pré-criada e suas permissões - Pedro Victor - 2026-12-31 - #21 - PENDING
+- Sincronização da documentação em Documentation/config/docs/infrastructure/local-infrastructure.md e do README.md com o novo comportamento do make infra-down - Pedro Victor - 2026-12-31 - #21 - PENDING
+
+---
+
 2026-12-31 - [BUILD] - Adição de pipelines CI/CD no GitHub Actions para infraestrutura Docker e testes Python Auth
 
 Detalhes:
